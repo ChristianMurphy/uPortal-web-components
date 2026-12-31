@@ -1,6 +1,7 @@
 import type { LitElement, ReactiveController } from 'lit';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
+import { parseHtml } from './parse-html';
 import { fetchStyles } from './portal-api';
 
 export interface MarkupOptions {
@@ -18,7 +19,10 @@ const RENDERERS = /^(?:content-(?:portlet|widget)-renderer|dashboard-(?:carousel
 /** The style sheets of one portlet that count. */
 const SHEETS = 50;
 
-function clean(html: string, { isOwn, customElements }: MarkupOptions): DocumentFragment {
+function clean(
+  html: string | DocumentFragment,
+  { isOwn, customElements }: MarkupOptions,
+): DocumentFragment {
   const named = customElements.split(/\s+/);
   return cleanHtml(html, {
     profile: 'portlet',
@@ -34,6 +38,14 @@ function clean(html: string, { isOwn, customElements }: MarkupOptions): Document
 export function cleanPart(html: string, options: MarkupOptions): string {
   const container = document.implementation.createHTMLDocument().createElement('div');
   container.append(clean(html, options));
+  for (const field of container.querySelectorAll('[form]')) {
+    // It could join a form of the markup around it
+    field.removeAttribute('form');
+  }
+  for (const form of container.querySelectorAll('form[id]')) {
+    // Fields of the markup around it could join this one. A field here can hide the method
+    Element.prototype.removeAttribute.call(form, 'id');
+  }
   return container.innerHTML;
 }
 
@@ -62,13 +74,16 @@ async function loadSheet({
  */
 export class Markup implements ReactiveController {
   readonly #host: LitElement;
+  readonly #failure: () => string;
   #filled: Element | undefined;
   #shown = '';
   /** The style sheets of the markup, among those of the component and of elements in the markup. */
   #sheets: readonly CSSStyleSheet[] = [];
 
-  constructor(host: LitElement) {
+  /** `failure` gives the text for markup that cannot be shown. */
+  constructor(host: LitElement, failure: () => string) {
     this.#host = host;
+    this.#failure = failure;
     host.addController(this);
   }
 
@@ -94,10 +109,22 @@ export class Markup implements ReactiveController {
       element.innerHTML = html;
       return;
     }
-    element.replaceChildren(clean(html, options));
+    let parsed: DocumentFragment;
+    try {
+      parsed = parseHtml(html);
+      element.replaceChildren(clean(parsed, options));
+    } catch (error) {
+      console.error(error);
+      const notice = document.createElement('p');
+      notice.className = 'notice';
+      notice.setAttribute('role', 'alert');
+      notice.textContent = this.#failure();
+      element.replaceChildren(notice);
+      return;
+    }
     if (options.isOwn) {
       // Each as soon as it is there, in the order of the markup
-      const found = stylesIn(html).slice(0, SHEETS);
+      const found = stylesIn(parsed).slice(0, SHEETS);
       const sheets: (CSSStyleSheet | undefined)[] = found.map(() => undefined);
       for (const [index, style] of found.entries()) {
         void loadSheet(style).then((sheet) => {

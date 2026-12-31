@@ -1,5 +1,6 @@
 import * as handlebars from '@handlebars/parser';
 import { isObject } from '../../lib/guards';
+import { HtmlPosition, placeValue } from './html-position';
 
 /**
  * Fills a Handlebars template. Handlebars itself makes a function of the template, which a page's
@@ -14,10 +15,10 @@ import { isObject } from '../../lib/guards';
  */
 export const LIMITS = {
   template: 100_000,
-  output: 1_000_000,
+  output: 300_000,
   depth: 50,
-  iterations: 10_000,
-  work: 200_000,
+  iterations: 5000,
+  work: 50_000,
 };
 
 export class TemplateError extends Error {
@@ -147,15 +148,16 @@ function checkNesting(template: string): void {
 /** Cleans the markup of a value in `{{{ }}}`. */
 export type CleanValue = (markup: string) => string;
 
-/** What a part costs besides itself, as `work`. */
-const COSTS = { log: 2000, clean: 100 };
+/** What a part costs besides itself, as `work`, and the milliseconds for cleaning all values. */
+const COSTS = { log: 500, clean: 25, time: 1000 };
 
 class Renderer {
   readonly #clean: CleanValue | undefined;
   #work = 0;
-  /** Whether what is made so far ends in a tag or in a `<style>`. */
-  #isInTag = false;
-  #isInStyle = false;
+  readonly #position = new HtmlPosition();
+  readonly #cleaned = new Map<string, string>();
+  /** How long the cleaning took, in milliseconds. */
+  #cleaning = 0;
   #iterations = 0;
   #length = 0;
 
@@ -175,17 +177,11 @@ class Renderer {
   /** Takes the next piece of the text; they come in order. */
   #count(text: string): string {
     this.#length += text.length;
-    const start = (/^[\s\S]*<(?=[a-z/!])/i.exec(text)?.[0].length ?? 0) - 1;
-    const end = text.lastIndexOf('>');
-    if (start !== end) {
-      this.#isInTag = start > end;
-    }
-    const style = /^[\s\S]*(<\/?style\b)/i.exec(text)?.[1];
-    if (style !== undefined) {
-      this.#isInStyle = !style.startsWith('</');
-    }
     if (this.#length > LIMITS.output) {
       throw new TemplateError(`the template makes more than ${LIMITS.output} characters`);
+    }
+    if (this.#clean) {
+      this.#position.read(text);
     }
     return text;
   }
@@ -193,22 +189,26 @@ class Renderer {
   /** The text of a value that is markup. What it opens it cannot leave open for what comes after. */
   #markup(value: unknown): string {
     const text = this.#text(value);
-    if (this.#clean === undefined) {
-      return this.#count(text);
-    }
-    if (this.#isInTag) {
-      return this.#count(
-        text.replaceAll(/["'<>]/g, (character) => `&#${character.charCodeAt(0)};`),
-      );
-    }
-    if (this.#isInStyle) {
-      return this.#count(text.replaceAll('<', ''));
-    }
-    if (!text.includes('<')) {
-      return this.#count(text);
+    const clean = this.#clean;
+    return this.#count(
+      clean ? placeValue(text, this.#position, (markup) => this.#cleanOnce(markup, clean)) : text,
+    );
+  }
+
+  #cleanOnce(markup: string, clean: CleanValue): string {
+    const known = this.#cleaned.get(markup);
+    if (known !== undefined) {
+      return known;
     }
     this.#step(COSTS.clean);
-    return this.#count(this.#clean(text));
+    const start = performance.now();
+    const cleaned = clean(markup);
+    this.#cleaning += performance.now() - start;
+    if (this.#cleaning > COSTS.time) {
+      throw new TemplateError('the values of the template take too long to clean');
+    }
+    this.#cleaned.set(markup, cleaned);
+    return cleaned;
   }
 
   /** Counts one part; true, so that it can be in a condition. */

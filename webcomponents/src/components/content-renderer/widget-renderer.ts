@@ -62,7 +62,7 @@ export class WidgetRenderer extends LitElement {
   declare customElements: string;
 
   readonly #content = new ResourceController(this, loadData);
-  readonly #markup = new Markup(this);
+  readonly #markup = new Markup(this, () => catalog.text('status.failed'));
   #settings: JsonObject = {};
   /** What the template makes, or undefined when it cannot be filled. */
   #made: string | undefined;

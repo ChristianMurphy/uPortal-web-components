@@ -71,7 +71,8 @@ Markup of the page's own origin also keeps these, and markup of another origin d
   portlet alone. Imports, fonts, images of other origins, `position: fixed`, values with an escape or a
   comment, rules inside rules, and `@layer`, `@container` and `@scope` go. A rule for `:root`, `html` or `body`
   matches nothing, so a portlet that sets its variables there needs them on an element of its own. Rules with
-  `:has()`, `::picker()` or `::backdrop` go. The first 50 sheets count, and one with more than 50 brackets in each
+  `:has()`, `&`, `::picker()` or `::backdrop`, and with a space or another combinator in `:is()`, `:where()` or
+  `:not()`, go. The first 50 sheets count, and one with more than 50 brackets in each
   other does not.
 - Custom elements that the page names in `custom-elements`, such as `custom-elements="content-carousel"`. Their
   attributes stay, but for event handlers, addresses of scripts or of another origin, and the attributes
@@ -97,10 +98,10 @@ are no partials, decorators or helpers of the site.
 The template gets `config`, `content` (the JSON of `url`, or an empty object) and `$root.tabContext` (the
 `type`). It sees only what the data itself has, and nothing for a function. Each `{{{value}}}` is
 cleaned by itself, unless `raw-markup` is set. It cannot open a tag that another part of the template closes, and
-style sheets in it go. In an attribute it stays the text of that attribute. A call of `log` counts as 2,000 parts,
-and cleaning a value as 100.
+style sheets in it go. In an attribute it stays the text of that attribute. A call of `log` counts as 500 parts,
+and cleaning a value as 25.
 
-A template can have 100,000 characters, make 1,000,000, repeat 10,000 times, fill 200,000 parts and go 50 levels
+A template can have 100,000 characters, make 300,000, repeat 5,000 times, fill 50,000 parts and go 50 levels
 deep.
 
 In a dashboard a layout or a layout document of another origin can have templates. These get no settings and no data of the user

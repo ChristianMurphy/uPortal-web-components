@@ -59,6 +59,20 @@ describe('cleanCss', () => {
     ['select::picker(select), a { color: red; }', ''],
     ['a::backdrop { color: red; }', ''],
     ['a:has(b) { color: red; }', ''],
+    [`:is(!&/*"*/), :host { color: red; }`, ''],
+    [`:is(!&/*'*/), :host { color: red; }`, ''],
+    ['& a { color: red; }', ''],
+    [':is(a b) { color: red; }', ''],
+    [':not(:not(a) ~ b) { color: red; }', ''],
+    [':nth-child(2n + 1 of a) { color: red; }', ''],
+    [
+      'a:not(:is(b, [c="d e"])):nth-child(2n + 1) { color: red; }',
+      '.box a:not(:is(b, [c="d e"])):nth-child(2n+1) { color: red; }',
+    ],
+    [
+      'a { --b: url({); position: fixed; color: red; }',
+      `.box a { --b: url("${location.origin}/news/css/%7B"); color: red; }`,
+    ],
     [
       '[title="::a :has("]::before { color: red; }',
       '.box [title="::a :has("]::before { color: red; }',
@@ -127,6 +141,11 @@ describe('cleanCss', () => {
     'a{b:url(});'.repeat(5000),
     'a{b:(};)'.repeat(5000),
     'a { --b: u\\72l(/a.png); }',
+    `b{--a:"\\\r\n"}${':is('.repeat(5000)}`,
+    `b{--a:url(${' '.repeat(101)}")" )}${'a{'.repeat(5000)}`,
+    `b{--a:url(\u00A0")}${'a{'.repeat(5000)}`,
+    `b{--a:#url(")")}${'a{'.repeat(5000)}`,
+    'a { --b: \u00D7url(/a.png); }',
   ])('refuses a sheet that goes too deep, or could: %.12s', (css) => {
     expect(() => cleaned(css)).toThrow('too many brackets');
   });

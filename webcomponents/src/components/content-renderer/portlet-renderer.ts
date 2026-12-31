@@ -62,7 +62,7 @@ export class PortletRenderer extends LitElement {
   declare customElements: string;
 
   readonly #portlet = new ResourceController(this, loadContent);
-  readonly #markup = new Markup(this);
+  readonly #markup = new Markup(this, () => catalog.text('status.failed'));
 
   static override styles = [noticeStyles, focusStyles, contentStyles];
 

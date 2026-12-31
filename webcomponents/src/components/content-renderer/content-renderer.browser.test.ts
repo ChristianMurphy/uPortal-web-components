@@ -117,7 +117,10 @@ describe('renderTemplate', () => {
     expect(fill('<style>{{{a}}}</style>{{{a}}}', 'a > b {}</')).toBe(
       '<style>a > b {}/</style>[10]',
     );
-    expect(() => fill('{{{a}}}'.repeat(2500), '<b>')).toThrow('parts to fill');
+    // The same value costs once
+    expect(clean).toHaveBeenCalledTimes(4);
+    const list = Array.from({ length: 2500 }, (_, index) => `<b>${index}`);
+    expect(() => fill('{{#each a}}{{{this}}}{{/each}}', list)).toThrow('parts to fill');
     expect(() => fill('{{log a}}'.repeat(150), 'b')).toThrow('parts to fill');
     expect(fill('<a '.repeat(30_000), '')).toHaveLength(90_000);
   });
@@ -311,6 +314,14 @@ describe('the styles and custom elements of a portlet', () => {
     expect(logged.mock.calls.map(String).join()).toContain('too many brackets');
   });
 
+  it('says so when the markup takes too long to read', async () => {
+    const element = await mount('<x>'.repeat(60_000));
+    await vi.waitFor(() => {
+      expect(alertOf(element)).toBe('This content could not be loaded.');
+    });
+    expect(logged.mock.calls.map(String).join()).toContain('takes too long to read');
+  });
+
   it('leaves the style sheets of others in its root alone', async () => {
     const element = await mount('<style>b { color: red }</style><b>A</b>');
     const root = element.shadowRoot!;
@@ -360,6 +371,21 @@ describe('content-widget-renderer', () => {
       config='{"note": "<b>Note <img src=\\"/a.png?", "grade": "Good"}'`,
     );
     expect(content(element)).toBe('<b>Note </b> Good <i title="a">b</i>');
+  });
+
+  it('takes the rows of a table from a value, but no part of its form', async () => {
+    const element = await mount('template="x"');
+    element.template =
+      '<table><tbody>{{{config.rows}}}</tbody></table>{{{config.more}}}<form id="a"></form>';
+    element.config = {
+      rows: '<tr><td>1</td></tr>',
+      more: '<form id="a" action="/b"><input name="removeAttribute"></form><input form="a" name="c">',
+    };
+    await element.updateComplete;
+    expect(content(element)).toBe(
+      '<table><tbody><tr><td>1</td></tr></tbody></table>' +
+        '<form action="/b"><input name="removeAttribute"></form><input name="c"><form id="a"></form>',
+    );
   });
 
   it('has only links with an address that a link may have', async () => {

@@ -1,5 +1,11 @@
 import { parseUrl } from './parse-url';
 
+const CLOSING: ReadonlyMap<string, string> = new Map([
+  ['(', ')'],
+  ['[', ']'],
+  ['{', '}'],
+]);
+
 /** Functions of CSS that take the address of an image as a text. */
 const ADDRESSES = new Set([
   'image',
@@ -15,24 +21,19 @@ const ADDRESSES = new Set([
 function splitSelectors(text: string): string[] {
   const parts = [''];
   let depth = 0;
-  let quote = '';
-  for (const [character] of text.matchAll(/\\?[\s\S]/g)) {
-    if (quote) {
-      quote = character === quote ? '' : quote;
-    } else if (character === '"' || character === "'") {
-      quote = character;
-    } else if (character === '(' || character === '[') {
+  for (const [token] of text.matchAll(/"(?:\\[\s\S]|[^"\\])*"|\\?[\s\S]/g)) {
+    if (token === '(' || token === '[') {
       depth += 1;
-    } else if (character === ')' || character === ']') {
+    } else if (token === ')' || token === ']') {
       depth -= 1;
     }
-    if (character === ',' && depth === 0 && !quote) {
+    if (token === ',' && depth === 0) {
       parts.push('');
     } else {
-      parts.push((parts.pop() ?? '') + character);
+      parts.push((parts.pop() ?? '') + token);
     }
   }
-  return parts;
+  return parts.map((part) => part.trim());
 }
 
 /** The address of an image as `url()`, when it is of the page's own origin or in the address itself. */
@@ -56,6 +57,8 @@ function cleanValue(value: string, base: string): string | undefined {
   }
   let clean = '';
   let at = 0;
+  // What a value opens it has to close, and it is one: put after others, it stays by itself
+  const open: string[] = [];
   /** The text in quotes from here on, or undefined when it does not end on its line. */
   const quoted = (): string | undefined => {
     const end = value.indexOf(value[at] ?? '', at + 1);
@@ -98,14 +101,24 @@ function cleanValue(value: string, base: string): string | undefined {
       at += 1;
       clean += url;
     } else {
-      if (found?.endsWith('(') && ADDRESSES.has(found.slice(0, -1).toLowerCase())) {
+      const token = found ?? value[at] ?? '';
+      const closing = CLOSING.get(token.slice(-1));
+      // Browsers differ in which letters before `url(` belong to the name
+      if (/url\($/i.test(token) || ADDRESSES.has(token.slice(0, -1).toLowerCase())) {
         return undefined;
       }
-      clean += found ?? value[at] ?? '';
-      at += found?.length ?? 1;
+      if (closing !== undefined) {
+        open.push(closing);
+      } else if (
+        /^[)\]}]$/.test(token) ? open.pop() !== token : token === ';' && open.length === 0
+      ) {
+        return undefined;
+      }
+      clean += token;
+      at += token.length;
     }
   }
-  return clean;
+  return open.length === 0 ? clean : undefined;
 }
 
 /** The declarations of a rule, as the browser writes them. */
@@ -114,7 +127,7 @@ function splitDeclarations(text: string): string[] {
   let start = 0;
   let depth = 0;
   for (const { 0: token, index } of text.matchAll(
-    /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|\\[\s\S]|[;()[\]{}]/g,
+    /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|(?<![-\w])url\([ \t\n]*[^"' \t\n)][^)]*\)?|\\[\s\S]|[;()[\]{}]/gi,
   )) {
     if (/^[([{]$/.test(token)) {
       depth += 1;
@@ -166,13 +179,41 @@ function cleanDeclarations(style: CSSStyleDeclaration, base: string): void {
 const PSEUDO_ELEMENTS =
   /^::(?:before|after|first-line|first-letter|marker|placeholder|selection|file-selector-button|slotted|part|-webkit-[\w-]+|-moz-[\w-]+)$/i;
 
-/** Whether a rule may have these selectors. `:has()` can take a browser very long. */
+/**
+ * Whether a rule may have these selectors. A browser can write something invalid in `:is()` as it was,
+ * so what is no usual part of a selector goes. `:has()`, and combinators in `:is()` and `:not()`, can
+ * take a browser very long.
+ */
 function keepsSelector(selector: string): boolean {
   const plain = selector.replaceAll(/"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, '_');
   return (
-    !/:has\(/i.test(plain) &&
-    (plain.match(/::[-\w]*/g) ?? []).every((name) => PSEUDO_ELEMENTS.test(name))
+    /^[-\w\u0080-\uFFFF\s#.:*>+~,()[\]=^$|]*$/.test(plain) &&
+    (plain.match(/::[-\w]*/g) ?? []).every((name) => PSEUDO_ELEMENTS.test(name)) &&
+    Array.from(plain.matchAll(/([-\w:]*)\(/g)).every(({ 1: name = '', index }) => {
+      const start = index + name.length + 1;
+      const [inside = ''] = /^[^()]*/.exec(plain.slice(start, start + 1000)) ?? [];
+      return /:nth-[-a-z]+$/i.test(name)
+        ? /^[-+\sn\dodev]*$/i.test(inside)
+        : /::?(?:is|where|not|matches|-webkit-any|lang|dir|host|host-context|slotted|part)$/i.test(
+            name,
+          );
+    }) &&
+    !hasCombinatorInside(plain)
   );
+}
+
+function hasCombinatorInside(selector: string): boolean {
+  let plain = selector
+    .replaceAll(/:nth-[-a-z]+\([^()]*\)/gi, '')
+    .replaceAll(/\[[^\]]*\]|\s*,\s*/g, ',');
+  for (let before = ''; before !== plain;) {
+    before = plain;
+    // From the inside out
+    plain = plain.replaceAll(/\(([^()]*)\)/g, (_all, inside: string) =>
+      /[\s>+~]/.test(inside.trim()) ? '!' : '',
+    );
+  }
+  return /[!()]/.test(plain);
 }
 
 /** How many brackets can be open at a time. With thousands a browser fails. */
@@ -180,27 +221,25 @@ const DEPTH = 50;
 
 /** Whether the browser can read a style sheet without going very deep. */
 function isShallow(css: string): boolean {
-  const closing: Readonly<Record<string, string>> = { '{': '}', '(': ')', '[': ']' };
   const open: string[] = [];
   const tokens =
-    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n\r\f])*"?|'(?:\\[\s\S]|[^'\\\n\r\f])*'?|(?:\\[\da-f]{1,6}\s?|\\[^\n\r\f]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
+    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
   for (let found = tokens.exec(css); found; found = tokens.exec(css)) {
     const [token] = found;
-    if (
-      /^url\($/i.test(token) &&
-      !/^\s*["']/.test(css.slice(tokens.lastIndex, tokens.lastIndex + 100))
-    ) {
+    const isQuoted = /[ \t\n]*["']/y;
+    isQuoted.lastIndex = tokens.lastIndex;
+    if (/^url\($/i.test(token) && !isQuoted.test(css)) {
       // An address without quotes: what is in it is no bracket
       const end = /(?:\\[\s\S]|[^)\\])*\)?/y;
       end.lastIndex = tokens.lastIndex;
       end.exec(css);
       tokens.lastIndex = end.lastIndex;
     } else if (/^[^"'/].*\($|^[{([]$/s.test(token)) {
-      if (token.length > 1 && token.includes('\\')) {
+      if (/[\\\u0080-\uFFFF]/.test(token)) {
         // The name could be `url`
         return false;
       }
-      open.push(closing[token.slice(-1)] ?? '');
+      open.push(CLOSING.get(token.slice(-1)) ?? '');
     } else if (token === open.at(-1)) {
       open.pop();
     }
@@ -231,7 +270,7 @@ function cleanRule(rule: CSSRule, base: string, scope: string): boolean {
     rule.selectorText = splitSelectors(before)
       .map((selector) => `${scope} ${selector}`)
       .join(', ');
-    if (rule.selectorText === before) {
+    if (!splitSelectors(rule.selectorText).every((part) => part.startsWith(`${scope} `))) {
       // The browser did not take it
       return false;
     }
@@ -269,7 +308,9 @@ function cleanRules(list: RuleList, base: string, scope: string): void {
  * other rules than those of styles, media, support and keyframes go. `base` is where the sheet comes
  * from.
  */
-export function cleanCss(css: string, base: string, scope: string): CSSStyleSheet {
+export function cleanCss(text: string, base: string, scope: string): CSSStyleSheet {
+  // As a browser does first
+  const css = text.replaceAll(/\r\n?|\f/g, '\n').replaceAll('\0', '\uFFFD');
   if (!isShallow(css)) {
     throw new TypeError('a style sheet of a portlet has too many brackets in brackets');
   }

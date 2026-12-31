@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { parseHtml, TEMPLATE } from './parse-html';
 import { parseUrl } from './parse-url';
 import { safeAction, safeImage, safeUrl } from './safe-url';
 
@@ -39,7 +40,7 @@ const PORTLET_ATTRIBUTES = words(
 /** Elements that go together with what is in them. Of any other element only the tag goes. */
 const DROPPED = words(
   'audio colgroup embed head iframe math noembed noframes noscript object plaintext script style',
-  'svg template title video xmp',
+  `svg template title video xmp ${TEMPLATE}`,
 );
 
 /** The parts of a `style` attribute that stay: how text looks, but not where anything is. */
@@ -100,7 +101,7 @@ interface SanitizingElement extends HTMLElement {
 }
 
 /** Chrome had an earlier form of the API behind a flag, without this method. */
-function hasSanitizer(element: HTMLElement): element is SanitizingElement {
+function hasSanitizer<T extends HTMLElement>(element: T): element is SanitizingElement & T {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- not in the DOM types yet
   const { Sanitizer } = window as unknown as { Sanitizer?: { prototype: object } };
   return (
@@ -141,8 +142,8 @@ const DEPTH = 100;
 const EXTRA_ATTRIBUTES = 100;
 
 /**
- * Put before a `name` or an `id` such as `action` while the markup is cleaned: a field of a form hides
- * the property or method of the form that has its name.
+ * Put before each `name` and `id` while the markup is cleaned: a field of a form hides the property or
+ * method of the form that has its name.
  */
 const HIDING = 'field-';
 
@@ -158,17 +159,13 @@ interface Copy {
  * another than its name says (`is`).
  */
 function copyWanted(
-  html: string,
+  parsed: DocumentFragment,
   elements: readonly string[],
   { attributes, data }: Profile,
   keepsElement: (name: string) => boolean,
 ): Copy {
-  // In a document of its own nothing loads or runs before the cleaning is done
-  const page = document.implementation.createHTMLDocument();
-  const parsed = page.createElement('div');
-  parsed.innerHTML = html;
+  const page = parsed.ownerDocument;
   const container = page.createElement('div');
-  const form = page.createElement('form');
   const kept = new Map<string, Set<string>>();
 
   const copyElement = (element: Element, name: string, isCustom: boolean): HTMLElement => {
@@ -192,7 +189,7 @@ function copyWanted(
       if (node && (!isCustom || keepsAttribute(node))) {
         // Not `setAttribute`, which refuses some names that a parser takes
         const own = page.importNode(node);
-        if ((attribute === 'name' || attribute === 'id') && node.value in form) {
+        if (attribute === 'name' || attribute === 'id') {
           own.value = HIDING + node.value;
         }
         copy.setAttributeNode(own);
@@ -243,7 +240,8 @@ function sanitize(
 ): DocumentFragment {
   // Not one of the page, where an image loads before its address is checked
   const fragment = copied.ownerDocument.createDocumentFragment();
-  const container = copied.ownerDocument.createElement('div');
+  // Not a <div>, where the rows of a table without the table would go
+  const container = copied.ownerDocument.createElement('template');
   if (hasSanitizer(container)) {
     for (const element of copied.querySelectorAll('pre, textarea')) {
       // The parser takes the first line break away
@@ -263,7 +261,7 @@ function sanitize(
         dataAttributes: data,
       },
     });
-    fragment.append(...container.childNodes);
+    fragment.append(container.content);
     return fragment;
   }
   // Safari has no Sanitizer API yet. Without this branch the library can go.
@@ -286,7 +284,11 @@ function sanitize(
     RETURN_DOM_FRAGMENT: true,
   });
   // Without the element around it
-  fragment.append(...(cleaned?.firstElementChild?.childNodes ?? []));
+  const around = cleaned?.firstElementChild;
+  // One by one: there can be more than a call takes arguments
+  for (let node = around?.firstChild; node; node = around?.firstChild) {
+    fragment.append(node);
+  }
   return fragment;
 }
 
@@ -325,12 +327,13 @@ function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefin
  * with the same lists. The nodes are not part of the page's document yet.
  */
 export function cleanHtml(
-  html: string,
+  markup: string | DocumentFragment,
   { profile: name, fieldsOnly = false, keepsElement = () => false }: CleanHtmlOptions,
 ): DocumentFragment {
   const profile = PROFILES[name];
   const elements = fieldsOnly ? ELEMENTS : [...ELEMENTS, 'form'];
-  const copy = copyWanted(html, elements, profile, keepsElement);
+  const parsed = typeof markup === 'string' ? parseHtml(markup) : markup;
+  const copy = copyWanted(parsed, elements, profile, keepsElement);
   const fragment = sanitize(copy, elements, profile);
   for (const element of fragment.querySelectorAll('*')) {
     if (copy.kept.has(element.localName)) {
@@ -367,9 +370,7 @@ export function cleanHtml(
   for (const attribute of ['name', 'id']) {
     for (const element of fragment.querySelectorAll(`[${attribute}^="${HIDING}"]`)) {
       const value = Element.prototype.getAttribute.call(element, attribute) ?? '';
-      if (value.slice(HIDING.length) in document.createElement('form')) {
-        Element.prototype.setAttribute.call(element, attribute, value.slice(HIDING.length));
-      }
+      Element.prototype.setAttribute.call(element, attribute, value.slice(HIDING.length));
     }
   }
   return fragment;
@@ -384,17 +385,16 @@ export interface FoundStyle {
 }
 
 /** The style sheets in markup, in order. */
-export function stylesIn(html: string): FoundStyle[] {
-  // Not a part of its document, because there the browser reads each sheet before it is checked
-  const container = document.implementation.createHTMLDocument().createElement('div');
-  container.innerHTML = html;
-  return Array.from(
-    container.querySelectorAll('style, link[rel~="stylesheet" i]:not([rel~="alternate" i])'),
-    (element) => ({
-      ...(element.localName === 'style'
-        ? { css: element.textContent }
-        : { href: element.getAttribute('href') ?? '' }),
-      media: element.getAttribute('media') ?? '',
-    }),
+export function stylesIn(markup: DocumentFragment): FoundStyle[] {
+  const found = markup.querySelectorAll(
+    'style, link[rel~="stylesheet" i]:not([rel~="alternate" i])',
   );
+  return Array.from(found)
+    .filter((element) => !element.closest(TEMPLATE))
+    .map((element) => {
+      const media = element.getAttribute('media') ?? '';
+      return element.localName === 'style'
+        ? { css: element.textContent, media }
+        : { href: element.getAttribute('href') ?? '', media };
+    });
 }

@@ -20,6 +20,7 @@ const KEPT = [
   '<form action="/answer" method="POST"><label for="why">Why</label><input id="why" name="why"></form>',
   '<form action="/answer" target="_self"><button name="matches" value="1">Go</button></form>',
   '<p data-a="b" class="c">Text</p>',
+  '<form><label for="field-name">Name</label><input id="field-name" name="field-name"></form>',
   '<p style="margin-inline: auto; padding-block: 3px; color: oklch(0.5 0.1 20);">Text</p>',
   '<a href="/a.pdf" download="" title="a --&gt; b">Text</a>',
   '5 &lt; 6 &amp; 7',
@@ -159,7 +160,6 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
       expect(cleaned(html, { ...PORTLET, fieldsOnly: true })).toBe(
         `<p id="b">Text</p><input name="${name}" id="${name}">`,
       );
-      expect(cleaned('<input name="field-news">')).toBe('<input name="field-news">');
     },
   );
 
@@ -168,6 +168,13 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     const html = '<pre>\n\nA</pre><textarea>\n\nB</textarea>';
     expect(cleanHtml(html, PORTLET).textContent).toBe('\nA\nB');
     expect(cleaned('A<svg><html is="x">B</html><text>C</text></svg>D')).toBe('AD');
+  });
+
+  it('drops a template with what is in it, and reads on after it', () => {
+    useCleaner();
+    expect(cleaned('A<template><b>B</b></template>C</template>D<template>E')).toBe('ACD');
+    expect(cleaned('<tr><td>1</td></tr>')).toBe('<tr><td>1</td></tr>');
+    expect(cleaned('<br>'.repeat(150_000))).toHaveLength(600_000);
   });
 
   it('lifts what is very deep, with all of its text', () => {

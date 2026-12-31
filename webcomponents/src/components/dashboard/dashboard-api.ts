@@ -96,10 +96,12 @@ export async function loadDashboard(
           if (more === undefined || documentAnswer?.origin === layoutAnswer.origin) {
             return readCard(all, all, layoutAnswer.origin);
           }
+          // Another site does not choose the address of a portlet that has one
+          const card = { ...all, url: portlet['url'] ?? more['url'] };
           // A template of one site gets no settings from the answer of another
           return textIn(more['widgetTemplate']) === undefined
-            ? readCard(all, portlet, layoutAnswer.origin)
-            : readCard(all, more, documentAnswer?.origin ?? '');
+            ? readCard(card, portlet, layoutAnswer.origin)
+            : readCard(card, more, documentAnswer?.origin ?? '');
         }),
     }));
 }
