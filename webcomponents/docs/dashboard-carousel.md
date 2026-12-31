@@ -19,6 +19,7 @@ One file, `dashboard.js`, defines two elements that show the portlets in a regio
 | `layout-doc-url`      | `/uPortal/api/layoutDoc`            | Where that is, when `use-layout-doc-data` is set              |
 | `slick-options`       | `{}`                                | Carousel: settings as JSON, or as an object in `slickOptions` |
 | `content-origins`     | none                                | Other origins that may give the content of portlets           |
+| `form-origins`        | none                                | Other origins that forms in portlets may post to              |
 | `token-origins`       | none                                | Other origins that may have the user's ID token               |
 | `custom-elements`     | none                                | Names of custom elements that stay in the markup of portlets  |
 | `raw-markup`          | `false`                             | Shows the markup of portlets as it is, without cleaning it    |
@@ -46,8 +47,8 @@ Grid, starting with `--dcg-`: `container-flex`, `container-flex-flow`, `containe
   with `widgetConfig`, `widgetType` and the JSON of `widgetURL` or `widgetUrl`.
 
 [The content renderers](content-renderer.md) load and show the portlets. That page has the rules for origins,
-the ID token and the markup, which `token-origins`, `content-origins`, `custom-elements` and `raw-markup` pass
-on. They hold for the layout and the layout documents too, because these can have templates.
+the ID token and the markup, which `token-origins`, `content-origins`, `form-origins`, `custom-elements` and
+`raw-markup` pass on. They hold for the layout and the layout documents too, because these can have templates.
 
 A portlet with the `lifecycleState` `MAINTENANCE` is not asked for. It says "Out of Service", with the
 publishing parameter `customMaintenanceMessage`.
@@ -74,6 +75,8 @@ publishing parameter `customMaintenanceMessage`.
   cleaning off for the portlets in it.
 - Portlets and widgets come from the page's own origin. Another one gives them when `content-origins` names it,
   and gets the ID token when `token-origins` does.
+- A form posts to the page's own origin, and to others that `form-origins` names. Of any other form the fields stay
+  without the form.
 - The grid shows a portlet in maintenance as the carousel does.
 - Both read the address of a widget's data from `widgetURL` and `widgetUrl`.
 - The blue of the buttons is darker, so that white text can be read on it.

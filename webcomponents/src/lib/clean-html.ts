@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { isShallow } from './clean-css';
+import { mayPostForm } from './form-origins';
 import { parseHtml, TEMPLATE } from './parse-html';
 import { startWork, type Work } from './patience';
 import { parseUrl } from './parse-url';
@@ -83,6 +84,8 @@ export interface CleanHtmlOptions {
   readonly profile: keyof typeof PROFILES;
   /** Leaves out `<form>` tags but keeps what is in them, for markup of another origin. */
   readonly fieldsOnly?: boolean;
+  /** The other origins that a form may post to, separated by spaces. */
+  readonly formOrigins?: string;
   /** Keeps a custom element of this name, with its attributes. */
   readonly keepsElement?: (name: string) => boolean;
 }
@@ -117,7 +120,8 @@ function hasSanitizer<T extends HTMLElement>(element: T): element is SanitizingE
  * Attributes with which our own components send the ID token elsewhere, show markup that is not
  * cleaned or change the texts of the page. That is for the page to decide, and not for the markup.
  */
-const PAGE_ATTRIBUTES = /^(?:token-origins|content-origins|raw-markup|custom-elements|messages)$/i;
+const PAGE_ATTRIBUTES =
+  /^(?:token-origins|content-origins|form-origins|raw-markup|custom-elements|messages)$/i;
 
 /**
  * Whether an attribute of a custom element can stay: no event handler, and no address of a script or
@@ -153,6 +157,19 @@ const HIDING = 'field-';
 const ELEMENTS_AT_MOST = 50_000;
 /** The characters of a `style` attribute. */
 const STYLE = 10_000;
+
+/**
+ * Whether a form posts to an address that is not http or https. Without the address it would post to
+ * the page, which its author did not mean.
+ */
+function hasNoSite(form: Element): boolean {
+  const action = Element.prototype.getAttribute.call(form, 'action')?.trim();
+  if (!action || safeAction(action) !== undefined) {
+    return false;
+  }
+  console.error('A form is left out: its address is not http or https');
+  return true;
+}
 
 export interface Copy {
   readonly container: HTMLElement;
@@ -238,8 +255,8 @@ export function copyWanted(
       }
       const isCustom = name.includes('-') && keepsElement(name);
       // A form in a form is none, but only some ways to read markup know
-      const isNested = isInForm && name === 'form';
-      if (depth < DEPTH && !isNested && (isCustom || elements.includes(name))) {
+      const isNoForm = name === 'form' && (isInForm || hasNoSite(node));
+      if (depth < DEPTH && !isNoForm && (isCustom || elements.includes(name))) {
         const copy = copyElement(node, name, isCustom);
         target.append(copy);
         copyChildren(copy, depth + 1, isInForm || name === 'form');
@@ -350,6 +367,34 @@ function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefin
   return style.cssText || undefined;
 }
 
+/** Takes away the forms that post to where they may not. Their fields stay. */
+function dropForms(fragment: DocumentFragment, formOrigins: string, checkTime: Work): void {
+  // The answer is the same for each address of an origin, and takes a while
+  const answers = new Map<string, boolean>();
+  for (const form of fragment.querySelectorAll('form[action]')) {
+    checkTime();
+    const action = form.getAttribute('action') ?? '';
+    if (action.trim() === '') {
+      // It posts to the page, as without the attribute
+      form.removeAttribute('action');
+      continue;
+    }
+    const url = parseUrl(action, document.baseURI);
+    const site = `${url?.origin}${url?.username || url?.password ? ' with a user name' : ''}`;
+    const mayPost = answers.get(site) ?? mayPostForm(action, formOrigins);
+    if (!answers.has(site) && !mayPost) {
+      console.error(`Forms that post to ${site} are left out: form-origins does not allow it`);
+    }
+    answers.set(site, mayPost);
+    if (!mayPost) {
+      while (form.firstChild) {
+        form.before(form.firstChild);
+      }
+      form.remove();
+    }
+  }
+}
+
 /**
  * Turns markup from elsewhere into nodes that are safe to show in a shadow root: formatting, links,
  * images, tables and forms. The browser's Sanitizer API cleans it, or DOMPurify where there is none,
@@ -357,7 +402,12 @@ function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefin
  */
 export function cleanHtml(
   markup: string | DocumentFragment,
-  { profile: name, fieldsOnly = false, keepsElement = () => false }: CleanHtmlOptions,
+  {
+    profile: name,
+    fieldsOnly = false,
+    formOrigins = '',
+    keepsElement = () => false,
+  }: CleanHtmlOptions,
   checkTime = startWork(),
 ): DocumentFragment {
   const profile = PROFILES[name];
@@ -382,12 +432,12 @@ export function cleanHtml(
   for (const [attribute, safe] of [
     ['href', safeUrl],
     ['src', safeImage],
-    ['action', safeAction],
   ] as const) {
     for (const element of fragment.querySelectorAll(`[${attribute}]`)) {
       write(element, attribute, safe(element.getAttribute(attribute)));
     }
   }
+  dropForms(fragment, formOrigins, checkTime);
   for (const link of fragment.querySelectorAll('a[target]')) {
     // The page behind the link gets no way back to this one
     write(link, 'rel', 'noopener noreferrer');

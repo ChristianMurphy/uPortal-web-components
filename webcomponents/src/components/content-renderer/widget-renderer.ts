@@ -59,6 +59,7 @@ export class WidgetRenderer extends LitElement {
   declare debug: boolean;
   declare tokenOrigins: string;
   declare contentOrigins: string;
+  declare formOrigins: string;
   declare rawMarkup: boolean;
   declare customElements: string;
 
@@ -133,6 +134,7 @@ export class WidgetRenderer extends LitElement {
     return {
       isRaw: this.rawMarkup,
       isOwn: this.templateOrigin === '' && (!this.url || (this.#content.data?.isOwn ?? true)),
+      formOrigins: this.formOrigins,
       customElements: this.customElements,
     };
   }

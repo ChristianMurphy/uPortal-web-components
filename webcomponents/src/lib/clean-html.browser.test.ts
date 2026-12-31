@@ -50,7 +50,7 @@ const CHANGED = [
   [
     'the action of a form',
     '<form action="javascript:void 0"><input name="getAttribute"></form>',
-    '<form><input name="getAttribute"></form>',
+    '<input name="getAttribute">',
   ],
   [
     'an action of a button',
@@ -129,7 +129,7 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     useCleaner();
     const options = { ...PORTLET, keepsElement: (name: string) => name === 'x-listed' };
     const other = `<x-listed messages="[]" api-url="https://other.example/a" b="//other.example"
-      c="\\\\other.example" d=" https:other.example" token-origins="a" onclick="void 0"></x-listed>`;
+      c="\\\\other.example" d=" https:other.example" token-origins="a" form-origins="a" onclick="void 0"></x-listed>`;
     expect(cleaned(other, options)).toBe('<x-listed></x-listed>');
     const own = `<x-listed api-url="/a" b="${location.origin}/b" c="Read: this" d="data:image/gif,a"></x-listed>`;
     expect(cleaned(own, options)).toBe(own);
@@ -177,6 +177,77 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     expect(cleaned('A<template><b>B</b></template>C</template>D<template>E')).toBe('ACD');
     expect(cleaned('<tr><td>1</td></tr>')).toBe('<tr><td>1</td></tr>');
     expect(cleaned('<br>'.repeat(49_000))).toHaveLength(196_000);
+  });
+
+  it.each([
+    ['of its own origin', `${location.origin}/a`, true],
+    ['with a relative address', 'answer?a=b', true],
+    ['with an address from the root', '/a', true],
+    ['of a listed origin', 'https://forms.example.edu/a', true],
+    ['of another port', 'https://forms.example.edu:8443/a', false],
+    ['of another protocol', 'http://forms.example.edu/a', false],
+    ['of another origin', 'https://other.example/a', false],
+    ['of a name that only starts the same', 'https://forms.example.edu.other.example/a', false],
+    ['of another origin without a protocol', '//other.example/a', false],
+    ['of another origin with a backslash', '/\\\\other.example/a', false],
+    ['of another origin with a line break', '/\n/other.example/a', false],
+    ['with a user in the address', `${location.protocol}//a@${location.host}/a`, false],
+    ['of a listed origin with a user', 'https://a@forms.example.edu/a', false],
+    ['with an address that is no site', 'mailto:help@example.edu', false],
+    ['with an address that is wrong', 'https://', false],
+  ])('keeps a form %s, or only its fields', (_name, action, isKept) => {
+    useCleaner();
+    const logged = vi.spyOn(console, 'error').mockReturnValue();
+    const fields = '<p>Name</p><input name="action"><button>Go</button>';
+    const options = { ...PORTLET, formOrigins: 'https://forms.example.edu' };
+    const result = cleaned(`A<form action="${action}" method="post">${fields}</form>B`, options);
+    expect(result).toBe(
+      isKept ? `A<form action="${action}" method="post">${fields}</form>B` : `A${fields}B`,
+    );
+    expect(logged).toHaveBeenCalledTimes(isKept ? 0 : 1);
+    logged.mockRestore();
+  });
+
+  it.each(['firstChild', 'before', 'remove', 'getAttribute', 'removeAttribute'])(
+    'leaves out a form also with a field named %s',
+    (name) => {
+      useCleaner();
+      const logged = vi.spyOn(console, 'error').mockReturnValue();
+      const field = `<input name="${name}">`;
+      expect(cleaned(`<form action="https://other.example/a">${field}</form>`)).toBe(field);
+      expect(cleaned(`<form action=" ">${field}</form>`)).toBe(`<form>${field}</form>`);
+      logged.mockRestore();
+    },
+  );
+
+  it('is fast with many forms, and says once for each site why they go', () => {
+    useCleaner();
+    const logged = vi.spyOn(console, 'error').mockReturnValue();
+    const address = vi.spyOn(URL, 'createObjectURL');
+    const forms = Array.from(
+      { length: 2000 },
+      (_, index) =>
+        `<form action="https://${index % 2}.example/${index}">A</form><form action="/${index}">B</form>`,
+    );
+    expect(cleanHtml(forms.join(''), PORTLET, () => {}).querySelectorAll('form')).toHaveLength(
+      2000,
+    );
+    expect(logged).toHaveBeenCalledTimes(2);
+    // It asks once for each site
+    expect(address).toHaveBeenCalledTimes(3);
+    logged.mockRestore();
+    address.mockRestore();
+  });
+
+  it('takes the address of a button away, so that the form has the only one', () => {
+    useCleaner();
+    const button = (address: string) =>
+      `<form action="/a"><button formaction="${address}">Go</button><input type="submit" formaction="${address}"></form>`;
+    for (const address of ['/b', 'https://other.example/b', 'https://forms.example.edu/b']) {
+      expect(
+        cleaned(button(address), { ...PORTLET, formOrigins: 'https://forms.example.edu' }),
+      ).toBe('<form action="/a"><button>Go</button><input type="submit"></form>');
+    }
   });
 
   it('leaves out a form in a form', () => {

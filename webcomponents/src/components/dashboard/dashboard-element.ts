@@ -33,6 +33,7 @@ export abstract class DashboardElement extends LitElement {
   declare debug: boolean;
   declare tokenOrigins: string;
   declare contentOrigins: string;
+  declare formOrigins: string;
   declare rawMarkup: boolean;
   declare customElements: string;
 
@@ -127,6 +128,7 @@ export abstract class DashboardElement extends LitElement {
           .debug=${this.debug}
           .tokenOrigins=${this.tokenOrigins}
           .contentOrigins=${this.contentOrigins}
+          .formOrigins=${this.formOrigins}
           .rawMarkup=${this.rawMarkup}
           .customElements=${this.customElements}
         ></content-portlet-renderer>`
@@ -139,6 +141,7 @@ export abstract class DashboardElement extends LitElement {
           .debug=${this.debug}
           .tokenOrigins=${this.tokenOrigins}
           .contentOrigins=${this.contentOrigins}
+          .formOrigins=${this.formOrigins}
           .rawMarkup=${this.rawMarkup}
           .customElements=${this.customElements}
         ></content-widget-renderer>`;

@@ -10,6 +10,8 @@ export interface MarkupOptions {
   readonly isRaw: boolean;
   /** Whether it comes from the page's own origin. Then forms, styles and named elements stay. */
   readonly isOwn: boolean;
+  /** The other origins that forms may post to, separated by spaces. */
+  readonly formOrigins: string;
   /** Names of custom elements that the page lets the markup use, separated by spaces. */
   readonly customElements: string;
 }
@@ -22,7 +24,7 @@ const SHEETS = 50;
 
 function clean(
   html: string | DocumentFragment,
-  { isOwn, customElements }: MarkupOptions,
+  { isOwn, formOrigins, customElements }: MarkupOptions,
   isInForm: boolean,
   checkTime: Work,
 ): DocumentFragment {
@@ -32,6 +34,7 @@ function clean(
     {
       profile: 'portlet',
       fieldsOnly: !isOwn || isInForm,
+      formOrigins,
       keepsElement: (name) => isOwn && named.includes(name) && !RENDERERS.test(name),
     },
     checkTime,

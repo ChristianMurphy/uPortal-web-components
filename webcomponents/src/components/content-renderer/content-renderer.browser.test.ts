@@ -447,6 +447,15 @@ describe('the styles and custom elements of a portlet', () => {
     expect(styleOf(element, 'b').color).not.toBe('rgb(1, 2, 3)');
   });
 
+  it('leaves out a form that posts elsewhere, unless the page lists the site', async () => {
+    const form = '<form action="https://forms.example.edu/a"><input name="b"></form>';
+    const element = await mount(form);
+    expect(content(element)).toBe('<input name="b">');
+    element.setAttribute('form-origins', 'https://forms.example.edu');
+    await element.updateComplete;
+    expect(content(element)).toBe(form);
+  });
+
   it('takes 50 style sheets, and each address once', async () => {
     server.on('GET', '/a.css', text('i { width: 1px }'));
     const many = Array.from({ length: 60 }, (_, index) => `<style>b { --a: ${index} }</style>`);
@@ -529,6 +538,32 @@ describe('content-widget-renderer', () => {
     expect(content(element)).toBe(
       '<form action="/pay"><input name="removeAttribute"><input name="d"></form>',
     );
+  });
+
+  it('lets a form post to its own site and to listed ones only', async () => {
+    const form = (host: string) => `<form action="${host}/a"><input name="b"></form>`;
+    const element = await mount(`template="x"`);
+    element.config = {
+      own: form(''),
+      listed: form('https://forms.example.edu'),
+      other: form('https://other.example'),
+      host: 'https://other.example',
+    };
+    element.template = '{{{config.own}}}{{{config.listed}}}{{{config.other}}}';
+    await element.updateComplete;
+    expect(content(element)).toBe(`${form('')}<input name="b"><input name="b">`);
+    element.formOrigins = 'https://forms.example.edu';
+    await element.updateComplete;
+    expect(content(element)).toBe(
+      `${form('')}${form('https://forms.example.edu')}<input name="b">`,
+    );
+    // A form of the template with an address from the data
+    element.template = '<form action="{{config.host}}/a">{{{config.own}}}</form>';
+    await element.updateComplete;
+    expect(content(element)).toBe('<input name="b">');
+    element.rawMarkup = true;
+    await element.updateComplete;
+    expect(content(element)).toContain('action="https://other.example/a"');
   });
 
   it('has only links with an address that a link may have', async () => {

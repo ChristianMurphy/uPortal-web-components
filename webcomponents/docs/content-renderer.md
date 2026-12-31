@@ -28,6 +28,7 @@ One file, `content.js`, defines two elements that show content from elsewhere:
 | `type`             | none    | Widget renderer: a word for the template, `{{$root.tabContext}}`                |
 | `url`              | none    | Widget renderer: the address of JSON for the template, `content`                |
 | `content-origins`  | none    | Other origins that may give the content                                         |
+| `form-origins`     | none    | Other origins that forms in the content may post to                             |
 | `token-origins`    | none    | Other origins that may have the user's ID token                                 |
 | `custom-elements`  | none    | Names of custom elements that stay in the markup, separated by spaces           |
 | `raw-markup`       | `false` | Shows the markup as it is, without cleaning it                                  |
@@ -46,10 +47,10 @@ cookie of the page's own origin.
 
 The content comes from the page's own origin, and from the origins in `content-origins`. An address on any
 other is not asked, and what it redirects to on another is not shown. The token goes to the page's own origin,
-and to the origins in `token-origins`; a request to any other origin goes without it. Both attributes list
-`https` origins separated by spaces, each written as `https://api.example.edu` or
-`https://api.example.edu:8443`: without a path, a final slash or a wildcard. Any other entry has no effect, and
-the console says so.
+and to the origins in `token-origins`; a request to any other origin goes without it. These attributes and
+`form-origins` list `https` origins separated by spaces, each written as `https://api.example.edu` or
+`https://api.example.edu:8443`: without a path, a final slash or a wildcard. Any other entry has no effect,
+and the console says so.
 
 ## What stays of the markup
 
@@ -66,7 +67,9 @@ attributes. The rest goes:
 
 Markup of the page's own origin also keeps these, and markup of another origin does not:
 
-- The `<form>` tag. Without it the fields stay.
+- The `<form>` tag, when the form posts to the page's own origin or to one in `form-origins`. Without the tag the
+  fields stay, and the console says why. The address of a single button (`formaction`) goes, so the form has the
+  only one.
 - Style sheets, in a `<style>` or by the address of a `<link>` to the page's own origin. They apply to the
   portlet alone. Imports, fonts, images of other origins, `position: fixed`, values with an escape or a
   comment, rules inside rules, and `@layer`, `@container` and `@scope` go. A rule for `:root`, `html` or
@@ -76,11 +79,11 @@ Markup of the page's own origin also keeps these, and markup of another origin d
   with a number above 999. Of a shorthand with a variable, a longhand after it for a part of it leaves only
   that part: `margin: var(--a) auto; margin-bottom: 0` becomes `margin-bottom: 0`. Put the longhand in a rule
   of its own. The first 50 sheets count, and one with more than 50 brackets in each other does not.
-- Custom elements that the page names in `custom-elements`, such as `custom-elements="content-carousel"`. Their
-  attributes stay, but for event handlers, addresses of scripts or of another origin, and the attributes
-  `messages`, `token-origins`, `content-origins`, `custom-elements` and `raw-markup`. Of any other element only
-  the tag goes, and what is in it stays. The content renderers and the dashboards never stay. A portlet cannot
-  define its element here, because its scripts do not run.
+- Custom elements that the page names in `custom-elements`, such as `custom-elements="content-carousel"`.
+  Their attributes stay, but for event handlers, addresses of scripts or of another origin, and the attributes
+  `messages`, `token-origins`, `content-origins`, `form-origins`, `custom-elements` and `raw-markup`. Of any
+  other element only the tag goes, and what is in it stays. The content renderers and the dashboards never
+  stay. A portlet cannot define its element here, because its scripts do not run.
 
 An element acts as the user and with what the portlet writes in its attributes. Only an attribute that is an
 address is checked here, and not addresses in JSON or in a list: an element has to check these by itself. Name
@@ -137,6 +140,8 @@ Below it are the links in `config.links`, each with `title`, `href` and `target`
   that one.
 - Content comes from the page's own origin. Another one gives it when `content-origins` names it, and gets the
   ID token when `token-origins` does.
+- A form posts to the page's own origin, and to others that `form-origins` names. Of any other form the fields stay
+  without the form.
 - Templates have limits, and need no `unsafe-eval`. A tag that a `{{{value}}}` opens ends with the value.
 - `config` can be JSON in the attribute, and needs no `links`.
 - Links are `http`, `https`, `mailto`, `tel` or relative addresses.

@@ -15,6 +15,7 @@ export const SOURCE_PROPERTIES = {
   debug: flag('debug'),
   tokenOrigins: text('token-origins'),
   contentOrigins: text('content-origins'),
+  formOrigins: text('form-origins'),
   rawMarkup: flag('raw-markup'),
   customElements: text('custom-elements'),
 };
@@ -58,6 +59,7 @@ export class PortletRenderer extends LitElement {
   declare debug: boolean;
   declare tokenOrigins: string;
   declare contentOrigins: string;
+  declare formOrigins: string;
   declare rawMarkup: boolean;
   declare customElements: string;
 
@@ -90,6 +92,7 @@ export class PortletRenderer extends LitElement {
     this.#markup.show(data?.text ?? '', {
       isRaw: this.rawMarkup,
       isOwn: data?.isOwn ?? true,
+      formOrigins: this.formOrigins,
       customElements: this.customElements,
     });
   }

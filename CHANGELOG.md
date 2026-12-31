@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - They need Chrome or Edge 120, Firefox 115 or Safari 16.4, or a later version.
 - content-renderer and dashboard-carousel clean the markup of portlets and widgets, and take it from the
   page's own origin and those in `content-origins`. Event handlers in attributes, `javascript:` links, frames,
-  custom elements that `custom-elements` does not name, and some style rules go. `raw-markup="true"` turns the
-  cleaning off for one dashboard or renderer.
+  custom elements that `custom-elements` does not name, and some style rules go. Forms post to
+  the page's own origin and those in `form-origins`. `raw-markup="true"` turns the cleaning off for one
+  dashboard or renderer.
 - api-template-vue is removed. Sites that use it stay on 1.40 or supply their own.
 
 ## [1.40.2][]

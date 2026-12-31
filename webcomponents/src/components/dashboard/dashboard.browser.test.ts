@@ -118,7 +118,7 @@ describe('dashboard-content-grid', () => {
     const widget = card('a', 'A', { widgetTemplate: 'Text' });
     server.on('GET', LAYOUT, json(layoutOf({ One: [widget, news] })));
     const element = await mount(
-      'raw-markup custom-elements="x-a" token-origins="https://a.example" content-origins="https://b.example"',
+      'raw-markup custom-elements="x-a" token-origins="https://a.example" content-origins="https://b.example" form-origins="https://c.example"',
     );
     await vi.waitFor(() => {
       expect(inside(element, 'content-widget-renderer, content-portlet-renderer')).toHaveLength(2);
@@ -129,6 +129,7 @@ describe('dashboard-content-grid', () => {
         customElements: 'x-a',
         tokenOrigins: 'https://a.example',
         contentOrigins: 'https://b.example',
+        formOrigins: 'https://c.example',
       });
     }
   });
