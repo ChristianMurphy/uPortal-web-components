@@ -375,12 +375,15 @@ describe('esco-portlet-card', () => {
       portletDesc: { ...mail, title: 'A long title '.repeat(20) },
       link: { href: '/p/mail', target: '_self', rel: undefined },
     });
+    expect(find(element, 'a')!.textContent).toContain('A long title');
+    expect(find(element, '.portlet-card-title')!.offsetHeight).toBeLessThan(90);
     element.style.setProperty('--content-gridcard-title-display', 'none');
-    const link = find(element, 'a')!;
+    element.requestUpdate();
+    await element.updateComplete;
+    const link = find(element, '[data-fname] > a')!;
     expect(link.ariaLabel).toContain('A long title');
     expect(link.offsetHeight).toBeGreaterThan(100);
     element.style.removeProperty('--content-gridcard-title-display');
-    expect(find(element, '.portlet-card-title')!.offsetHeight).toBeLessThan(90);
     element.link = { href: 'data:text/plain,x', target: '_self', rel: undefined };
     await element.updateComplete;
     expect(find(element, 'a')).toBeUndefined();

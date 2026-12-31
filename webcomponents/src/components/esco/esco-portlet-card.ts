@@ -86,11 +86,33 @@ export class EscoPortletCard extends EscoElement {
           0 5px 22px 4px rgb(0 0 0 / 12%);
       }
 
-      /* Covers the card, so that the star can be beside the link and not inside it */
-      .portlet-card-link {
+      /* The whole card can be clicked, and the star can be beside the link and not inside it */
+      .portlet-card-link::after {
+        content: '';
         position: absolute;
         inset: 0;
         border-radius: 5px;
+      }
+
+      .portlet-card-link {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .portlet-card-link:focus-visible {
+        outline: none;
+        box-shadow: none;
+      }
+
+      .portlet-card-link:focus-visible::after {
+        outline: 2px solid #fff;
+        box-shadow: 0 0 0 4px #0b57d0;
+      }
+
+      /* Without a title there is no text to be the link */
+      [data-fname] > .portlet-card-link {
+        position: absolute;
+        inset: 0;
       }
 
       .portlet-card-title > span {
@@ -193,6 +215,11 @@ export class EscoPortletCard extends EscoElement {
         font-weight: 500;
       }
 
+      /* These cards are as tall as their title */
+      :is(.small-card, .smaller-card) .portlet-card-title > span {
+        display: block;
+      }
+
       :is(.small-card, .smaller-card) .portlet-card-action {
         top: -22px;
         margin: 0;
@@ -239,36 +266,42 @@ export class EscoPortletCard extends EscoElement {
       return nothing;
     }
     const icon = parameter(portlet, 'iconUrl');
-    const href = safeUrl(this.link?.href);
+    const display = getComputedStyle(this).getPropertyValue('--content-gridcard-title-display');
+    const hasTitle = display.trim() !== 'none';
     return html`<div
       class=${this.#classes()}
       data-fname=${portlet.fname}
       title=${this.#hoverText(portlet) ?? nothing}
     >
-      ${
-        href === undefined
-          ? nothing
-          : html`<a
-              class="portlet-card-link"
-              href=${href}
-              target=${this.link?.target ?? nothing}
-              rel=${this.link?.rel ?? nothing}
-              aria-label=${portlet.title}
-            ></a>`
-      }
+      ${hasTitle ? nothing : this.#renderLink(portlet.title, nothing)}
       <div class="portlet-card-icon">
         <div class="img-wrapper" ${styles({ 'background-color': this.iconBackgroundColor })}>
           ${icon === undefined ? nothing : html`<img src=${icon} alt="" />`}
         </div>
       </div>
-      <div class="portlet-card-title" aria-hidden=${href === undefined ? nothing : 'true'}>
-        <span>${portlet.title}</span>
+      <div class="portlet-card-title">
+        <span>${this.#renderLink(undefined, portlet.title)}</span>
       </div>
       <div class="portlet-card-description">
         <esco-ellipsis line-height="20px" .message=${summary(portlet)}></esco-ellipsis>
       </div>
       ${this.hideAction ? nothing : this.#renderAction(portlet)}
     </div>`;
+  }
+
+  /** The link around a text, or with a name of its own; the text alone without an address. */
+  #renderLink(name: string | undefined, content: string | typeof nothing) {
+    const href = safeUrl(this.link?.href);
+    return href === undefined
+      ? content
+      : html`<a
+          class="portlet-card-link"
+          href=${href}
+          target=${this.link?.target ?? nothing}
+          rel=${this.link?.rel ?? nothing}
+          aria-label=${name ?? nothing}
+          >${content}</a
+        >`;
   }
 
   /** Puts the focus on the star, else on the link. */

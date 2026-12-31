@@ -320,7 +320,9 @@ test('content-carousel counts the slides of the page as they come and go', async
 test('content-carousel can be scrolled with a mouse when it has no buttons', async ({
   page,
   portal,
+  browserName,
 }) => {
+  test.skip(browserName === 'firefox', 'Playwright hides the scrollbars of Firefox');
   portal.on('GET', REGISTRY, { json: registry({ Apps: many }) });
   await portal.open({
     html: favorites({ arrows: false, dots: false }),
@@ -337,11 +339,15 @@ test('content-carousel waits while the pointer is on it', async ({ page, portal,
     html: favorites({ autoplay: true, autoplaySpeed: 2000 }),
     bundle: 'content-carousel',
   });
-  await slide(page, 1).hover();
+  await expect(slide(page, 1)).toBeAttached();
+  await carousel(page).locator('.slick-list').hover();
+  // It can have moved before the pointer came
+  await page.waitForTimeout(1000);
+  const waiting = await current(page);
   await page.waitForTimeout(3000);
-  await expect(button(page, 'Slide 1 of 7')).toHaveAttribute('aria-current', 'true');
+  expect(await current(page)).toBe(waiting);
   await page.mouse.move(0, 600);
-  await expect(button(page, 'Slide 2 of 7')).toHaveAttribute('aria-current', 'true');
+  await expect.poll(() => current(page)).not.toBe(waiting);
 });
 
 test('content-carousel goes around in circles, forward and back', async ({ page, portal }) => {

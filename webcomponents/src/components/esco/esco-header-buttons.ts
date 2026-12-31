@@ -51,6 +51,11 @@ export class EscoHeaderButtons extends EscoElement {
     Object.assign(this, defaults(PROPERTIES));
   }
 
+  /** Puts the focus on the button that closes the menu. */
+  override focus(options?: FocusOptions): void {
+    this.renderRoot.querySelector('button')?.focus(options);
+  }
+
   protected override render(): TemplateResult {
     const close = this.msg('buttons.menuClose');
     const signOut = this.msg('buttons.logout');

@@ -192,12 +192,17 @@ export class EscoHamburgerMenu extends EscoElement {
     ></esco-content-menu>`;
   }
 
-  readonly #show = (): void => {
+  readonly #show = async (): Promise<void> => {
     const { style } = document.documentElement;
     this.#pageOverflow = style.overflowY;
     style.overflowY = 'hidden';
     this.open = true;
     this.#dialog.value?.showModal();
+    await this.updateComplete;
+    // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
+    this.#dialog.value
+      ?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')
+      ?.focus();
   };
 
   readonly #hide = (): void => {
