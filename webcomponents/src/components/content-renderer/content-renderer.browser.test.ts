@@ -104,6 +104,24 @@ describe('renderTemplate', () => {
     );
   });
 
+  it('cleans each value that is markup by itself', () => {
+    const clean = vi.fn((markup: string) => `[${markup.length}]`);
+    const fill = (template: string, a: unknown) => renderTemplate(template, { a }, clean);
+    expect(fill('<p>{{{a}}}</p>{{&a}}{{a}}', '<b>')).toBe('<p>[3]</p>[3]&lt;b&gt;');
+    expect(fill('{{#lookup this "a"}}{{/lookup}}', '<b>')).toBe('[3]');
+    // Text needs no cleaning, and the value of an attribute only stays in it
+    expect(fill('{{{a}}}<a href="{{{a}}}">', '/b?c&d')).toBe('/b?c&d<a href="/b?c&d">');
+    expect(fill(`<a title="{{{a}}}">{{{a}}}`, `"'><b`)).toBe(
+      '<a title="&#34;&#39;&#62;&#60;b">[5]',
+    );
+    expect(fill('<style>{{{a}}}</style>{{{a}}}', 'a > b {}</')).toBe(
+      '<style>a > b {}/</style>[10]',
+    );
+    expect(() => fill('{{{a}}}'.repeat(2500), '<b>')).toThrow('parts to fill');
+    expect(() => fill('{{log a}}'.repeat(150), 'b')).toThrow('parts to fill');
+    expect(fill('<a '.repeat(30_000), '')).toHaveLength(90_000);
+  });
+
   it('refuses to repeat or to grow without an end', () => {
     const list = Array.from({ length: 150 }, () => 'x'.repeat(100));
     const twice = '{{#each list}}{{#each ../list}}{{/each}}{{/each}}';
@@ -283,6 +301,16 @@ describe('the styles and custom elements of a portlet', () => {
     expect(server.requestsTo('/screen.css')).toHaveLength(1);
   });
 
+  it('shows the portlet when a style sheet goes too deep for a browser', async () => {
+    const element = await mount(
+      `<style>${'@media all{'.repeat(20_000)}</style><style>b { color: rgb(1, 2, 3) }</style><b>A</b>`,
+    );
+    await vi.waitFor(() => {
+      expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
+    });
+    expect(logged.mock.calls.map(String).join()).toContain('too many brackets');
+  });
+
   it('leaves the style sheets of others in its root alone', async () => {
     const element = await mount('<style>b { color: red }</style><b>A</b>');
     const root = element.shadowRoot!;
@@ -324,6 +352,14 @@ describe('content-widget-renderer', () => {
     element.rawMarkup = true;
     await element.updateComplete;
     expect(content(element)).toContain('onclick');
+  });
+
+  it('keeps what a value leaves open to itself', async () => {
+    const element = await mount(
+      `template="{{{config.note}}} {{config.grade}} <i title='a'>b</i>"
+      config='{"note": "<b>Note <img src=\\"/a.png?", "grade": "Good"}'`,
+    );
+    expect(content(element)).toBe('<b>Note </b> Good <i title="a">b</i>');
   });
 
   it('has only links with an address that a link may have', async () => {

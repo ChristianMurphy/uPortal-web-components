@@ -60,7 +60,9 @@ attributes. The rest goes:
 - Addresses that are not `http`, `https` or relative. Links can be `mailto` and `tel` too, and an image can be
   in its address (`data:image/`).
 - Attributes that are none of the usual ones, such as `srcset`.
-- In a `style` attribute, everything but text, colors, sizes, margins, padding and borders.
+- In a `style` attribute, everything but text, colors, sizes, margins, padding and borders. Negative values and
+  values with `calc()`, `min()`, `var()` or another function that is no color go too.
+- Elements more than 100 levels deep move up to that level.
 
 Markup of the page's own origin also keeps these, and markup of another origin does not:
 
@@ -68,7 +70,9 @@ Markup of the page's own origin also keeps these, and markup of another origin d
 - Style sheets, in a `<style>` or by the address of a `<link>` to the page's own origin. They apply to the
   portlet alone. Imports, fonts, images of other origins, `position: fixed`, values with an escape or a
   comment, rules inside rules, and `@layer`, `@container` and `@scope` go. A rule for `:root`, `html` or `body`
-  matches nothing, so a portlet that sets its variables there needs them on an element of its own.
+  matches nothing, so a portlet that sets its variables there needs them on an element of its own. Rules with
+  `:has()`, `::picker()` or `::backdrop` go. The first 50 sheets count, and one with more than 50 brackets in each
+  other does not.
 - Custom elements that the page names in `custom-elements`, such as `custom-elements="content-carousel"`. Their
   attributes stay, but for event handlers, addresses of scripts or of another origin, and the attributes
   `messages`, `token-origins`, `content-origins`, `custom-elements` and `raw-markup`. Of any other element only
@@ -91,12 +95,15 @@ A template has the syntax of Handlebars 4.7, with its helpers `if`, `unless`, `e
 are no partials, decorators or helpers of the site.
 
 The template gets `config`, `content` (the JSON of `url`, or an empty object) and `$root.tabContext` (the
-`type`). It sees only what the data itself has, and nothing for a function. `{{{markup}}}` is cleaned as the rest is.
+`type`). It sees only what the data itself has, and nothing for a function. Each `{{{value}}}` is
+cleaned by itself, unless `raw-markup` is set. It cannot open a tag that another part of the template closes, and
+style sheets in it go. In an attribute it stays the text of that attribute. A call of `log` counts as 2,000 parts,
+and cleaning a value as 100.
 
 A template can have 100,000 characters, make 1,000,000, repeat 10,000 times, fill 200,000 parts and go 50 levels
 deep.
 
-In a dashboard a layout or a layout document of another origin can have templates. These get no data of the user
+In a dashboard a layout or a layout document of another origin can have templates. These get no settings and no data of the user
 from anywhere else: not from the page's own origin, and not from another one in `token-origins`.
 
 Below it are the links in `config.links`, each with `title`, `href` and `target`, and the text of
@@ -113,10 +120,13 @@ Below it are the links in `config.links`, each with `title`, `href` and `target`
 ## Changes in version 2
 
 - One file without Vue. It can be a module or a plain script.
-- The markup is cleaned, unless `raw-markup` is set. The section above says what goes.
+- The markup is cleaned. Among what goes are event handlers in attributes such as `onclick`, `javascript:` links,
+  frames (`<iframe>`), custom elements that the page does not name, and the style rules that
+  [the list above](#what-stays-of-the-markup) leaves out. `raw-markup="true"` on a renderer turns the cleaning off for
+  that one.
 - Content comes from the page's own origin. Another one gives it when `content-origins` names it, and gets the
   ID token when `token-origins` does.
-- Templates have limits, and need no `unsafe-eval`.
+- Templates have limits, and need no `unsafe-eval`. A tag that a `{{{value}}}` opens ends with the value.
 - `config` can be JSON in the attribute, and needs no `links`.
 - Links are `http`, `https`, `mailto`, `tel` or relative addresses.
 - Messages for the states above, in English, French and Spanish.

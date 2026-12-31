@@ -49,7 +49,7 @@ const TEXT_STYLES =
 const SIZES = /^(?:width|height)$/;
 /** What a portlet can set besides: the look of a box, but not a place over the page. */
 const BOX_STYLES =
-  /^(?:font-family|line-height|text-(?:indent|transform)|vertical-align|white-space(?:-collapse)?|text-wrap(?:-mode)?|list-style-type|display|float|clear|(?:min-|max-)?(?:width|height)|(?:margin|padding)-\w+|border-(?:top|right|bottom|left)-(?:color|style|width)|border-[\w-]+-radius|border-(?:collapse|spacing))$/;
+  /^(?:font-family|line-height|text-(?:indent|transform)|vertical-align|white-space(?:-collapse)?|text-wrap(?:-mode)?|list-style-type|display|float|clear|(?:min-|max-)?(?:width|height)|(?:margin|padding)-[\w-]+|border-(?:top|right|bottom|left|(?:inline|block)-(?:start|end))-(?:color|style|width)|border-[\w-]+-radius|border-(?:collapse|spacing))$/;
 
 interface Profile {
   readonly attributes: readonly string[];
@@ -67,8 +67,7 @@ const PROFILES = {
     attributes: ATTRIBUTES,
     data: false,
     keepsStyle: (name, element) =>
-      TEXT_STYLES.test(name) ||
-      (SIZES.test(name) && Element.prototype.matches.call(element, 'img, table, td, th')),
+      TEXT_STYLES.test(name) || (SIZES.test(name) && element.matches('img, table, td, th')),
   },
   portlet: {
     attributes: [...ATTRIBUTES, ...PORTLET_ATTRIBUTES],
@@ -93,7 +92,6 @@ interface SanitizingElement extends HTMLElement {
       sanitizer: {
         elements: (string | { name: string; attributes: string[] })[];
         attributes: string[];
-        replaceWithChildrenElements: string[];
         comments: boolean;
         dataAttributes: boolean;
       };
@@ -137,107 +135,140 @@ function keepsAttribute({ name, value }: Attr): boolean {
   );
 }
 
-// A field of a form can hide the methods and properties of the form
-const read = (element: Element, name: string): string | null =>
-  Element.prototype.getAttribute.call(element, name);
-const write = (element: Element, name: string, value: string | undefined): void => {
-  if (value === undefined) {
-    Element.prototype.removeAttribute.call(element, name);
-  } else {
-    Element.prototype.setAttribute.call(element, name, value);
-  }
-};
-const nameOf = (element: Element): string =>
-  element instanceof HTMLFormElement ? 'form' : element.localName;
+/** Deeper elements go up to this level, because each level makes the work of a browser longer. */
+const DEPTH = 100;
+/** The attributes of an element besides those in the lists; no real one has more. */
+const EXTRA_ATTRIBUTES = 100;
 
 /**
- * Makes an element with the attribute `is` anew without it: it is another element than its name says,
- * and stays that when only the attribute goes.
+ * Put before a `name` or an `id` such as `action` while the markup is cleaned: a field of a form hides
+ * the property or method of the form that has its name.
  */
-function makePlain(element: Element): void {
-  const plain = element.ownerDocument.createElement(nameOf(element));
-  for (const name of Element.prototype.getAttributeNames.call(element)) {
-    const attribute = Element.prototype.getAttributeNode.call(element, name);
-    if (attribute && name !== 'is') {
-      // Not `setAttribute`, which refuses some names that a parser takes
-      plain.setAttributeNode(element.ownerDocument.importNode(attribute));
-    }
-  }
-  const range = element.ownerDocument.createRange();
-  range.selectNodeContents(element);
-  plain.append(range.extractContents());
-  Element.prototype.replaceWith.call(element, plain);
-}
+const HIDING = 'field-';
 
-interface Parsed {
+interface Copy {
   readonly container: HTMLElement;
-  /** The custom elements to keep, with the names of their attributes. */
+  /** The custom elements in it, with the names of their attributes. */
   readonly kept: ReadonlyMap<string, ReadonlySet<string>>;
-  /** The elements that are not allowed, but whose content is wanted. */
-  readonly unwrapped: readonly string[];
 }
 
-function readElements(
+/**
+ * Copies what is wanted of the markup, in one pass. What decides in the end is the browser's Sanitizer
+ * API or DOMPurify. The copy leaves them little to do, the same for both, and has no element that is
+ * another than its name says (`is`).
+ */
+function copyWanted(
   html: string,
   elements: readonly string[],
-  attributes: readonly string[],
+  { attributes, data }: Profile,
   keepsElement: (name: string) => boolean,
-): Parsed {
-  const container = document.implementation.createHTMLDocument().createElement('div');
-  container.innerHTML = html;
+): Copy {
+  // In a document of its own nothing loads or runs before the cleaning is done
+  const page = document.implementation.createHTMLDocument();
+  const parsed = page.createElement('div');
+  parsed.innerHTML = html;
+  const container = page.createElement('div');
+  const form = page.createElement('form');
   const kept = new Map<string, Set<string>>();
-  const unwrapped = new Set<string>();
-  container.querySelectorAll('[is]').forEach(makePlain);
-  for (const element of container.querySelectorAll('*')) {
-    const name = nameOf(element);
-    if (element.namespaceURI !== container.namespaceURI) {
-      continue;
-    }
-    if (name.includes('-') && keepsElement(name)) {
-      // The Sanitizer API refuses a list that names an attribute twice, or one that all elements have
-      const names = kept.get(name) ?? new Set<string>();
+
+  const copyElement = (element: Element, name: string, isCustom: boolean): HTMLElement => {
+    const copy = page.createElement(name);
+    let names = kept.get(name);
+    if (isCustom && names === undefined) {
+      names = new Set();
       kept.set(name, names);
-      for (const attribute of Array.from(element.attributes).filter(keepsAttribute)) {
-        if (!attributes.includes(attribute.name) && !attribute.name.startsWith('data-')) {
-          names.add(attribute.name);
+    }
+    let extras = 0;
+    for (const attribute of Element.prototype.getAttributeNames.call(element)) {
+      const isUsual = attributes.includes(attribute);
+      const isData = data && attribute.startsWith('data-');
+      if (
+        (!isUsual && ++extras > EXTRA_ATTRIBUTES) ||
+        (!isUsual && !isData && (names === undefined || attribute === 'is'))
+      ) {
+        continue;
+      }
+      const node = Element.prototype.getAttributeNode.call(element, attribute);
+      if (node && (!isCustom || keepsAttribute(node))) {
+        // Not `setAttribute`, which refuses some names that a parser takes
+        const own = page.importNode(node);
+        if ((attribute === 'name' || attribute === 'id') && node.value in form) {
+          own.value = HIDING + node.value;
+        }
+        copy.setAttributeNode(own);
+        if (!isUsual && !isData) {
+          names?.add(attribute);
         }
       }
-    } else if (!elements.includes(name) && !DROPPED.includes(name)) {
-      unwrapped.add(name);
     }
-  }
-  return { container, kept, unwrapped: [...unwrapped] };
+    return copy;
+  };
+
+  // A walker reads the tree itself, and no property that a field could hide
+  const walker = page.createTreeWalker(parsed, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  const copyChildren = (target: HTMLElement, depth: number): void => {
+    if (!walker.firstChild()) {
+      return;
+    }
+    do {
+      const node = walker.currentNode;
+      if (!(node instanceof Element)) {
+        target.append(node.textContent ?? '');
+        continue;
+      }
+      const name = node instanceof HTMLFormElement ? 'form' : node.localName;
+      // Drawings and formulas have a namespace of their own
+      if (!(node instanceof HTMLElement) || DROPPED.includes(name)) {
+        continue;
+      }
+      const isCustom = name.includes('-') && keepsElement(name);
+      if (depth < DEPTH && (isCustom || elements.includes(name))) {
+        const copy = copyElement(node, name, isCustom);
+        target.append(copy);
+        copyChildren(copy, depth + 1);
+      } else {
+        copyChildren(target, depth);
+      }
+    } while (walker.nextSibling());
+    walker.parentNode();
+  };
+  copyChildren(container, 0);
+  return { container, kept };
 }
 
 function sanitize(
-  html: string,
-  elements: string[],
+  { container: copied, kept }: Copy,
+  elements: readonly string[],
   { attributes, data }: Profile,
-  { container: parsed, kept, unwrapped }: Parsed,
 ): DocumentFragment {
-  // In a document of its own nothing loads or runs before the cleaning is done
-  const container = document.implementation.createHTMLDocument().createElement('div');
+  // Not one of the page, where an image loads before its address is checked
+  const fragment = copied.ownerDocument.createDocumentFragment();
+  const container = copied.ownerDocument.createElement('div');
   if (hasSanitizer(container)) {
-    container.setHTML(html, {
+    for (const element of copied.querySelectorAll('pre, textarea')) {
+      // The parser takes the first line break away
+      if (element.textContent.startsWith('\n')) {
+        element.prepend('\n');
+      }
+    }
+    container.setHTML(copied.innerHTML, {
       sanitizer: {
         elements: [
           ...elements,
+          // It refuses a list that names an attribute twice, or one that all elements have
           ...Array.from(kept, ([name, names]) => ({ name, attributes: [...names] })),
         ],
         attributes: [...attributes],
-        replaceWithChildrenElements: [...unwrapped],
         comments: false,
         dataAttributes: data,
       },
     });
-    // Not one of the page, where an image loads before its address is checked
-    const cleaned = container.ownerDocument.createDocumentFragment();
-    cleaned.append(...container.childNodes);
-    return cleaned;
+    fragment.append(...container.childNodes);
+    return fragment;
   }
   // Safari has no Sanitizer API yet. Without this branch the library can go.
-  const cleaned: DocumentFragment | null = DOMPurify.sanitize(parsed, {
-    ALLOWED_TAGS: elements,
+  const cleaned: DocumentFragment | null = DOMPurify.sanitize(copied, {
+    ALLOWED_TAGS: [...elements],
     ALLOWED_ATTR: [...attributes],
     FORBID_CONTENTS: DROPPED,
     ALLOW_ARIA_ATTR: false,
@@ -254,19 +285,27 @@ function sanitize(
     SAFE_FOR_XML: false,
     RETURN_DOM_FRAGMENT: true,
   });
-  const fragment = parsed.ownerDocument.createDocumentFragment();
-  // Without the element around it that was parsed
+  // Without the element around it
   fragment.append(...(cleaned?.firstElementChild?.childNodes ?? []));
   return fragment;
+}
+
+/** Sets an attribute, or removes it without a value. */
+function write(element: Element, name: string, value: string | undefined): void {
+  if (value === undefined) {
+    element.removeAttribute(name);
+  } else {
+    element.setAttribute(name, value);
+  }
 }
 
 /** Leaves only the styles of the profile, with plain values and colors. */
 function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefined {
   const { style } = document.createElement('span');
-  style.cssText = read(element, 'style') ?? '';
+  style.cssText = element.getAttribute('style') ?? '';
   for (const name of Array.from(style)) {
     const value = style.getPropertyValue(name);
-    const functions = value.replaceAll(/\b(?:rgb|hsl)a?\(/gi, '');
+    const functions = value.replaceAll(/\b(?:rgba?|hsla?|hwb|(?:ok)?(?:lab|lch)|color)\(/gi, '');
     // A negative margin could move it over what is around it. A part of `margin: var(--a)` is empty
     if (
       value === '' ||
@@ -291,10 +330,10 @@ export function cleanHtml(
 ): DocumentFragment {
   const profile = PROFILES[name];
   const elements = fieldsOnly ? ELEMENTS : [...ELEMENTS, 'form'];
-  const custom = readElements(html, elements, profile.attributes, keepsElement);
-  const fragment = sanitize(html, elements, profile, custom);
+  const copy = copyWanted(html, elements, profile, keepsElement);
+  const fragment = sanitize(copy, elements, profile);
   for (const element of fragment.querySelectorAll('*')) {
-    if (custom.kept.has(element.localName)) {
+    if (copy.kept.has(element.localName)) {
       for (const attribute of Array.from(element.attributes)) {
         if (!keepsAttribute(attribute)) {
           element.removeAttribute(attribute.name);
@@ -311,7 +350,7 @@ export function cleanHtml(
     ['action', safeAction],
   ] as const) {
     for (const element of fragment.querySelectorAll(`[${attribute}]`)) {
-      write(element, attribute, safe(read(element, attribute)));
+      write(element, attribute, safe(element.getAttribute(attribute)));
     }
   }
   for (const link of fragment.querySelectorAll('a[target]')) {
@@ -319,9 +358,18 @@ export function cleanHtml(
     write(link, 'rel', 'noopener noreferrer');
   }
   for (const form of fragment.querySelectorAll('form[target]')) {
-    const target = read(form, 'target') ?? '';
+    const target = form.getAttribute('target') ?? '';
     if (!/^_(?:self|parent|top)$/i.test(target)) {
       write(form, 'target', target === '' ? undefined : '_blank');
+    }
+  }
+  // Last, because from here on a field can hide what its form has
+  for (const attribute of ['name', 'id']) {
+    for (const element of fragment.querySelectorAll(`[${attribute}^="${HIDING}"]`)) {
+      const value = Element.prototype.getAttribute.call(element, attribute) ?? '';
+      if (value.slice(HIDING.length) in document.createElement('form')) {
+        Element.prototype.setAttribute.call(element, attribute, value.slice(HIDING.length));
+      }
     }
   }
   return fragment;
@@ -337,10 +385,11 @@ export interface FoundStyle {
 
 /** The style sheets in markup, in order. */
 export function stylesIn(html: string): FoundStyle[] {
-  const { body } = document.implementation.createHTMLDocument();
-  body.innerHTML = html;
+  // Not a part of its document, because there the browser reads each sheet before it is checked
+  const container = document.implementation.createHTMLDocument().createElement('div');
+  container.innerHTML = html;
   return Array.from(
-    body.querySelectorAll('style, link[rel~="stylesheet" i]:not([rel~="alternate" i])'),
+    container.querySelectorAll('style, link[rel~="stylesheet" i]:not([rel~="alternate" i])'),
     (element) => ({
       ...(element.localName === 'style'
         ? { css: element.textContent }

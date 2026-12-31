@@ -35,8 +35,9 @@ export interface DashboardRequest {
   readonly contentOrigins: string;
 }
 
-function readCard(portlet: JsonObject, origin: string): Card {
-  const template = textIn(portlet['widgetTemplate']);
+/** `widget` has the settings of the widget, all from one origin. */
+function readCard(portlet: JsonObject, widget: JsonObject, origin: string): Card {
+  const template = textIn(widget['widgetTemplate']);
   const parameters = isObject(portlet['parameters']) ? portlet['parameters'] : {};
   return {
     name: textIn(portlet['title']) ?? textIn(portlet['name']) ?? textIn(portlet['fname']) ?? '',
@@ -48,10 +49,10 @@ function readCard(portlet: JsonObject, origin: string): Card {
         ? undefined
         : {
             template,
-            config: portlet['widgetConfig'],
+            config: widget['widgetConfig'],
             // Version 1 read one of them in the carousel and the other in the grid
-            url: textIn(portlet['widgetURL']) ?? textIn(portlet['widgetUrl']) ?? '',
-            type: textIn(portlet['widgetType']) ?? '',
+            url: textIn(widget['widgetURL']) ?? textIn(widget['widgetUrl']) ?? '',
+            type: textIn(widget['widgetType']) ?? '',
             origin,
           },
   };
@@ -91,14 +92,14 @@ export async function loadDashboard(
         .filter(isObject)
         .map((portlet) => {
           const more = known.find(({ fname }) => fname === portlet['fname']);
-          // What two other sites say together is of neither
-          const origin =
-            more === undefined || documentAnswer?.origin === layoutAnswer.origin
-              ? layoutAnswer.origin
-              : layoutAnswer.origin === ''
-                ? (documentAnswer?.origin ?? '')
-                : 'null';
-          return readCard({ ...portlet, ...more }, origin);
+          const all = { ...portlet, ...more };
+          if (more === undefined || documentAnswer?.origin === layoutAnswer.origin) {
+            return readCard(all, all, layoutAnswer.origin);
+          }
+          // A template of one site gets no settings from the answer of another
+          return textIn(more['widgetTemplate']) === undefined
+            ? readCard(all, portlet, layoutAnswer.origin)
+            : readCard(all, more, documentAnswer?.origin ?? '');
         }),
     }));
 }

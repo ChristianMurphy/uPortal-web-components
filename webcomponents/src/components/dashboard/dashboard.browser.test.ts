@@ -80,8 +80,8 @@ describe('dashboard-content-grid', () => {
     [LAYOUT, '/doc.json', ''],
     [LAYOUT, 'https://a.example/doc.json', 'https://a.example'],
     ['https://a.example/layout.json', 'https://a.example/doc.json', 'https://a.example'],
-    ['https://a.example/layout.json', '/doc.json', 'null'],
-    ['https://a.example/layout.json', 'https://b.example/doc.json', 'null'],
+    ['https://a.example/layout.json', '/doc.json', ''],
+    ['https://a.example/layout.json', 'https://b.example/doc.json', 'https://b.example'],
   ])('knows where a widget is from: %s with %s', async (layout, doc, origin) => {
     server
       .on('GET', layout, json(layoutOf({ One: [news] })))
@@ -94,6 +94,23 @@ describe('dashboard-content-grid', () => {
         'templateOrigin',
         origin,
       );
+    });
+  });
+
+  it.each([
+    [{ widgetTemplate: 'Doc {{config.a}}' }, 'Doc'],
+    [{ widgetConfig: { a: 'doc' } }, 'Layout layout'],
+  ])('takes a widget with its settings from one site: %j', async (more, expected) => {
+    const widget = { widgetTemplate: 'Layout {{config.a}}', widgetConfig: { a: 'layout' } };
+    const doc = 'https://a.example/doc.json';
+    server
+      .on('GET', LAYOUT, json(layoutOf({ One: [{ ...news, ...widget }] })))
+      .on('GET', doc, json({ layout: [{ fname: 'news', ...more }] }));
+    const element = await mount(
+      `layout-doc-url="${doc}" use-layout-doc-data content-origins="https://a.example"`,
+    );
+    await vi.waitFor(() => {
+      expect(texts(element)).toEqual([expected]);
     });
   });
 

@@ -144,10 +144,24 @@ function checkNesting(template: string): void {
   }
 }
 
+/** Cleans the markup of a value in `{{{ }}}`. */
+export type CleanValue = (markup: string) => string;
+
+/** What a part costs besides itself, as `work`. */
+const COSTS = { log: 2000, clean: 100 };
+
 class Renderer {
+  readonly #clean: CleanValue | undefined;
   #work = 0;
+  /** Whether what is made so far ends in a tag or in a `<style>`. */
+  #isInTag = false;
+  #isInStyle = false;
   #iterations = 0;
   #length = 0;
+
+  constructor(clean: CleanValue | undefined) {
+    this.#clean = clean;
+  }
 
   program(program: unknown, scope: Scope): string {
     if (!isNode(program)) {
@@ -158,17 +172,48 @@ class Renderer {
       .join('');
   }
 
+  /** Takes the next piece of the text; they come in order. */
   #count(text: string): string {
     this.#length += text.length;
+    const start = (/^[\s\S]*<(?=[a-z/!])/i.exec(text)?.[0].length ?? 0) - 1;
+    const end = text.lastIndexOf('>');
+    if (start !== end) {
+      this.#isInTag = start > end;
+    }
+    const style = /^[\s\S]*(<\/?style\b)/i.exec(text)?.[1];
+    if (style !== undefined) {
+      this.#isInStyle = !style.startsWith('</');
+    }
     if (this.#length > LIMITS.output) {
       throw new TemplateError(`the template makes more than ${LIMITS.output} characters`);
     }
     return text;
   }
 
+  /** The text of a value that is markup. What it opens it cannot leave open for what comes after. */
+  #markup(value: unknown): string {
+    const text = this.#text(value);
+    if (this.#clean === undefined) {
+      return this.#count(text);
+    }
+    if (this.#isInTag) {
+      return this.#count(
+        text.replaceAll(/["'<>]/g, (character) => `&#${character.charCodeAt(0)};`),
+      );
+    }
+    if (this.#isInStyle) {
+      return this.#count(text.replaceAll('<', ''));
+    }
+    if (!text.includes('<')) {
+      return this.#count(text);
+    }
+    this.#step(COSTS.clean);
+    return this.#count(this.#clean(text));
+  }
+
   /** Counts one part; true, so that it can be in a condition. */
-  #step(): true {
-    this.#work += 1;
+  #step(work = 1): true {
+    this.#work += work;
     if (this.#work > LIMITS.work) {
       throw new TemplateError(`the template has more than ${LIMITS.work} parts to fill`);
     }
@@ -206,8 +251,10 @@ class Renderer {
       case 'CommentStatement':
         return '';
       case 'MustacheStatement': {
-        const text = this.#text(this.#call(node, scope));
-        return this.#count(node['escaped'] === false ? text : escapeHtml(text));
+        const value = this.#call(node, scope);
+        return node['escaped'] === false
+          ? this.#markup(value)
+          : this.#count(escapeHtml(this.#text(value)));
       }
       case 'BlockStatement':
         return this.#block(node, scope);
@@ -257,6 +304,7 @@ class Renderer {
         return args[0] ? own(args[0], args[1]) : args[0];
       }
       if (path.parts[0] === 'log') {
+        this.#step(COSTS.log);
         console.info(...args);
       }
       return undefined;
@@ -332,8 +380,7 @@ class Renderer {
     }
     const name = String(path.parts[0]);
     if (!BLOCK_HELPERS.has(name)) {
-      const result = this.#call(node, scope);
-      return this.#count(this.#text(result));
+      return this.#markup(this.#call(node, scope));
     }
     if (params.length !== 1 || params[0] === undefined) {
       throw new TemplateError(`#${name} takes one value`);
@@ -421,10 +468,14 @@ class Renderer {
   }
 }
 
-/** The text that a template makes of a context. Throws a {@link TemplateError} when it cannot. */
+/**
+ * The text that a template makes of a context. `clean` gets each value that the template takes as
+ * markup. Throws a {@link TemplateError} when it cannot.
+ */
 export function renderTemplate(
   template: string,
   context: Readonly<Record<string, unknown>>,
+  clean?: CleanValue,
 ): string {
   if (template.length > LIMITS.template) {
     throw new TemplateError(`the template has more than ${LIMITS.template} characters`);
@@ -439,7 +490,7 @@ export function renderTemplate(
     }
     throw new TemplateError(`the template is not one of Handlebars: ${String(error)}`);
   }
-  return new Renderer().program(program, {
+  return new Renderer(clean).program(program, {
     context,
     outer: [],
     data: { values: { root: context }, parent: undefined },

@@ -68,8 +68,10 @@ publishing parameter `customMaintenanceMessage`.
 - The slides are those of [content-carousel](content-carousel.md): each is there once for a screen reader, and
   a mouse, a finger and the arrow keys move them. Tab goes on to the links of the next slide, which comes
   into view.
-- The markup of portlets is cleaned, unless `raw-markup` is set.
-  [The content renderers](content-renderer.md) say what goes.
+- The markup of portlets is cleaned. Among what goes are event handlers in attributes such as `onclick`,
+  `javascript:` links, frames (`<iframe>`), custom elements that the page does not name, and
+  [some style rules](content-renderer.md#what-stays-of-the-markup). `raw-markup="true"` on a dashboard turns the
+  cleaning off for the portlets in it.
 - Portlets and widgets come from the page's own origin. Another one gives them when `content-origins` names it,
   and gets the ID token when `token-origins` does.
 - The grid shows a portlet in maintenance as the carousel does.

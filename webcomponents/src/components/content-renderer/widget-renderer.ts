@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { define } from '../../lib/define';
 import { isObject, listIn, textIn, type JsonObject } from '../../lib/guards';
-import { Markup } from '../../lib/markup';
+import { cleanPart, Markup, type MarkupOptions } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { parseUrl } from '../../lib/parse-url';
 import { data, defaults, restoreDefaults, text } from '../../lib/properties';
@@ -126,11 +126,20 @@ export class WidgetRenderer extends LitElement {
     this.#fill();
   }
 
+  get #options(): MarkupOptions {
+    return {
+      isRaw: this.rawMarkup,
+      isOwn: this.templateOrigin === '' && (!this.url || (this.#content.data?.isOwn ?? true)),
+      customElements: this.customElements,
+    };
+  }
+
   /** Fills the template again when it, its settings or its data are others. */
   #fill(): void {
     const loaded = this.#content.data;
     const content = this.url ? loaded?.json : {};
-    const values = [this.template, this.#settings, this.type, content];
+    const options = this.#options;
+    const values = [this.template, this.#settings, this.type, content, ...Object.values(options)];
     if (values.every((value, index) => value === this.#filledWith[index])) {
       return;
     }
@@ -140,11 +149,11 @@ export class WidgetRenderer extends LitElement {
       return;
     }
     try {
-      this.#made = renderTemplate(this.template, {
-        $root: { tabContext: this.type },
-        content,
-        config: this.#settings,
-      });
+      this.#made = renderTemplate(
+        this.template,
+        { $root: { tabContext: this.type }, content, config: this.#settings },
+        options.isRaw ? undefined : (markup) => cleanPart(markup, options),
+      );
     } catch (error) {
       console.error(error);
       this.#made = undefined;
@@ -153,11 +162,7 @@ export class WidgetRenderer extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    this.#markup.show(this.#made ?? '', {
-      isRaw: this.rawMarkup,
-      isOwn: this.templateOrigin === '' && (!this.url || (this.#content.data?.isOwn ?? true)),
-      customElements: this.customElements,
-    });
+    this.#markup.show(this.#made ?? '', this.#options);
   }
 
   protected override render(): TemplateResult {

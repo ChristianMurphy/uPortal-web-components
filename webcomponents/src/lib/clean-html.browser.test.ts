@@ -20,6 +20,7 @@ const KEPT = [
   '<form action="/answer" method="POST"><label for="why">Why</label><input id="why" name="why"></form>',
   '<form action="/answer" target="_self"><button name="matches" value="1">Go</button></form>',
   '<p data-a="b" class="c">Text</p>',
+  '<p style="margin-inline: auto; padding-block: 3px; color: oklch(0.5 0.1 20);">Text</p>',
   '<a href="/a.pdf" download="" title="a --&gt; b">Text</a>',
   '5 &lt; 6 &amp; 7',
 ];
@@ -68,6 +69,11 @@ const CHANGED = [
     'an image in a style',
     '<p style="background: url(/a.png) red">Text</p>',
     '<p style="background-color: red;">Text</p>',
+  ],
+  [
+    'an image whose attribute does not end',
+    `<img src="/a?<p>Text</p>"><p>More</p>`,
+    '<img><p>More</p>',
   ],
   [
     'a style with nothing left',
@@ -142,6 +148,48 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     expect(container.firstChild).not.toBeInstanceOf(Special);
     const form = '<form is="x-form" action="/a"><input name="localName"></form>Text';
     expect(cleaned(form)).toMatch(/Text$/);
+  });
+
+  it.each(['attributes', 'nodeName', 'ownerDocument', 'namespaceURI', 'removeChild', 'append'])(
+    'keeps a form with a field named %s',
+    (name) => {
+      useCleaner();
+      const html = `<form action="/a"><p id="b">Text</p><input name="${name}" id="${name}"></form>`;
+      expect(cleaned(html)).toBe(html);
+      expect(cleaned(html, { ...PORTLET, fieldsOnly: true })).toBe(
+        `<p id="b">Text</p><input name="${name}" id="${name}">`,
+      );
+      expect(cleaned('<input name="field-news">')).toBe('<input name="field-news">');
+    },
+  );
+
+  it('keeps the first line break of a text, and drawings go whole', () => {
+    useCleaner();
+    const html = '<pre>\n\nA</pre><textarea>\n\nB</textarea>';
+    expect(cleanHtml(html, PORTLET).textContent).toBe('\nA\nB');
+    expect(cleaned('A<svg><html is="x">B</html><text>C</text></svg>D')).toBe('AD');
+  });
+
+  it('lifts what is very deep, with all of its text', () => {
+    useCleaner();
+    const nodes = cleanHtml(`${'<div>'.repeat(400)}Text`, PORTLET);
+    expect(nodes.textContent).toBe('Text');
+    expect(nodes.querySelectorAll('div')).toHaveLength(100);
+  });
+
+  it.each([
+    ['special elements', () => `${'<b is="x">'.repeat(450)}${'<hr>'.repeat(20_000)}`],
+    ['flat special elements', () => '<b is="x"></b>'.repeat(10_000)],
+    ['unknown elements', () => `${'<q-a>'.repeat(450)}${'<hr>'.repeat(20_000)}`],
+    [
+      'attributes',
+      () => `<x-a ${Array.from({ length: 20_000 }, (_, index) => `a${index}`).join(' ')}></x-a>`,
+    ],
+  ])('is fast with many %s', (_name, make) => {
+    useCleaner();
+    const start = performance.now();
+    cleaned(make(), { ...PORTLET, keepsElement: (name) => name === 'x-a' });
+    expect(performance.now() - start).toBeLessThan(1500);
   });
 
   it('is fast with many elements and names', () => {

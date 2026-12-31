@@ -108,19 +108,107 @@ function cleanValue(value: string, base: string): string | undefined {
   return clean;
 }
 
-function cleanDeclarations(style: CSSStyleDeclaration, base: string): void {
-  // The parts of `margin: var(--a)` are empty, and only the text of all says what is in it
-  const isWhole = cleanValue(style.cssText, base) !== undefined;
-  for (const name of Array.from(style)) {
-    const value = style.getPropertyValue(name);
-    const isPlace = name === 'position' && !/^(?:static|relative|absolute|sticky)$/.test(value);
-    const clean = isPlace || (value === '' && !isWhole) ? undefined : cleanValue(value, base);
-    if (clean === undefined) {
-      style.removeProperty(name);
-    } else if (clean !== value) {
-      style.setProperty(name, clean, style.getPropertyPriority(name));
+/** The declarations of a rule, as the browser writes them. */
+function splitDeclarations(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (const { 0: token, index } of text.matchAll(
+    /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|\\[\s\S]|[;()[\]{}]/g,
+  )) {
+    if (/^[([{]$/.test(token)) {
+      depth += 1;
+    } else if (/^[)\]}]$/.test(token)) {
+      depth -= 1;
+    } else if (token === ';' && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
     }
   }
+  return [...parts, text.slice(start)];
+}
+
+/** Whether a property may have a value: nothing is placed over the window. */
+function keepsDeclaration(name: string, value: string): boolean {
+  // Without `!important`
+  const word = (value.split('!')[0] ?? '').trim();
+  if (name === 'position') {
+    return /^(?:static|relative|absolute|sticky)$/i.test(word);
+  }
+  // `base-select` shows the options of a list in a layer over the page, with the styles of the author
+  return !/^(?:-\w+-)?appearance$/.test(name) || (/^[a-z-]+$/i.test(word) && !/base/i.test(word));
+}
+
+/**
+ * Writes the declarations anew from the text of each that is wanted. Those that the browser cannot
+ * write go: of `background: var(--a) url(b); background-color: red` it keeps the address, but shows
+ * only an empty `background-image`.
+ */
+function cleanDeclarations(style: CSSStyleDeclaration, base: string): void {
+  const clean: string[] = [];
+  for (const declaration of splitDeclarations(style.cssText)) {
+    const colon = declaration.indexOf(':');
+    const name = declaration.slice(0, Math.max(colon, 0)).trim();
+    const value = cleanValue(declaration.slice(colon + 1).trim(), base);
+    if (
+      /^[-\w\u0080-\uFFFF]+$/.test(name) &&
+      value !== undefined &&
+      (value !== '' || name.startsWith('--')) &&
+      keepsDeclaration(name, value)
+    ) {
+      clean.push(`${name}: ${value};`);
+    }
+  }
+  style.cssText = clean.join(' ');
+}
+
+/** The parts of an element that a portlet can style. Some others are in a layer over the page. */
+const PSEUDO_ELEMENTS =
+  /^::(?:before|after|first-line|first-letter|marker|placeholder|selection|file-selector-button|slotted|part|-webkit-[\w-]+|-moz-[\w-]+)$/i;
+
+/** Whether a rule may have these selectors. `:has()` can take a browser very long. */
+function keepsSelector(selector: string): boolean {
+  const plain = selector.replaceAll(/"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, '_');
+  return (
+    !/:has\(/i.test(plain) &&
+    (plain.match(/::[-\w]*/g) ?? []).every((name) => PSEUDO_ELEMENTS.test(name))
+  );
+}
+
+/** How many brackets can be open at a time. With thousands a browser fails. */
+const DEPTH = 50;
+
+/** Whether the browser can read a style sheet without going very deep. */
+function isShallow(css: string): boolean {
+  const closing: Readonly<Record<string, string>> = { '{': '}', '(': ')', '[': ']' };
+  const open: string[] = [];
+  const tokens =
+    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n\r\f])*"?|'(?:\\[\s\S]|[^'\\\n\r\f])*'?|(?:\\[\da-f]{1,6}\s?|\\[^\n\r\f]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
+  for (let found = tokens.exec(css); found; found = tokens.exec(css)) {
+    const [token] = found;
+    if (
+      /^url\($/i.test(token) &&
+      !/^\s*["']/.test(css.slice(tokens.lastIndex, tokens.lastIndex + 100))
+    ) {
+      // An address without quotes: what is in it is no bracket
+      const end = /(?:\\[\s\S]|[^)\\])*\)?/y;
+      end.lastIndex = tokens.lastIndex;
+      end.exec(css);
+      tokens.lastIndex = end.lastIndex;
+    } else if (/^[^"'/].*\($|^[{([]$/s.test(token)) {
+      if (token.length > 1 && token.includes('\\')) {
+        // The name could be `url`
+        return false;
+      }
+      open.push(closing[token.slice(-1)] ?? '');
+    } else if (token === open.at(-1)) {
+      open.pop();
+    }
+    if (open.length > DEPTH) {
+      return false;
+    }
+  }
+  return true;
 }
 
 interface RuleList {
@@ -137,6 +225,9 @@ function cleanRule(rule: CSSRule, base: string, scope: string): boolean {
       nested?.deleteRule(index);
     }
     const before = rule.selectorText;
+    if (!keepsSelector(before)) {
+      return false;
+    }
     rule.selectorText = splitSelectors(before)
       .map((selector) => `${scope} ${selector}`)
       .join(', ');
@@ -179,6 +270,9 @@ function cleanRules(list: RuleList, base: string, scope: string): void {
  * from.
  */
 export function cleanCss(css: string, base: string, scope: string): CSSStyleSheet {
+  if (!isShallow(css)) {
+    throw new TypeError('a style sheet of a portlet has too many brackets in brackets');
+  }
   const sheet = new CSSStyleSheet();
   // It leaves out @import by itself
   sheet.replaceSync(css);

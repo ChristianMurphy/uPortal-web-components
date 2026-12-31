@@ -15,6 +15,28 @@ export interface MarkupOptions {
 /** A portlet that shows portlets could show itself, and its templates could read what the user can. */
 const RENDERERS = /^(?:content-(?:portlet|widget)-renderer|dashboard-(?:carousel|content-grid))$/;
 
+/** The style sheets of one portlet that count. */
+const SHEETS = 50;
+
+function clean(html: string, { isOwn, customElements }: MarkupOptions): DocumentFragment {
+  const named = customElements.split(/\s+/);
+  return cleanHtml(html, {
+    profile: 'portlet',
+    fieldsOnly: !isOwn,
+    keepsElement: (name) => isOwn && named.includes(name) && !RENDERERS.test(name),
+  });
+}
+
+/**
+ * Cleans a part of the markup by itself. What it leaves open ends there, and so it cannot make the
+ * markup after it a part of an address.
+ */
+export function cleanPart(html: string, options: MarkupOptions): string {
+  const container = document.implementation.createHTMLDocument().createElement('div');
+  container.append(clean(html, options));
+  return container.innerHTML;
+}
+
 async function loadSheet({
   css,
   href = '',
@@ -72,17 +94,10 @@ export class Markup implements ReactiveController {
       element.innerHTML = html;
       return;
     }
-    const named = options.customElements.split(/\s+/);
-    element.replaceChildren(
-      cleanHtml(html, {
-        profile: 'portlet',
-        fieldsOnly: !options.isOwn,
-        keepsElement: (name) => options.isOwn && named.includes(name) && !RENDERERS.test(name),
-      }),
-    );
+    element.replaceChildren(clean(html, options));
     if (options.isOwn) {
       // Each as soon as it is there, in the order of the markup
-      const found = stylesIn(html);
+      const found = stylesIn(html).slice(0, SHEETS);
       const sheets: (CSSStyleSheet | undefined)[] = found.map(() => undefined);
       for (const [index, style] of found.entries()) {
         void loadSheet(style).then((sheet) => {

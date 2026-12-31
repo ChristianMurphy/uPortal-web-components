@@ -40,7 +40,29 @@ describe('cleanCss', () => {
     ['a { background-image: url("data:text/html,b"); }', '.box a { }'],
     ['a { background-image: image-set("https://other.example/a.png" 1x); }', '.box a { }'],
     ['a { --b: url(https://other.example/a.png); }', '.box a { }'],
-    ['a { --b: u\\72l(https://other.example/a.png); }', '.box a { }'],
+    [
+      'a { --b: ; background: var(--b) url(https://other.example/a.png); background-color: red; }',
+      '.box a { --b: ; background-color: red; }',
+    ],
+    [
+      'a { --b: ; list-style: var(--b) url(/a.png); list-style-position: inside !important; }',
+      '.box a { --b: ; list-style-position: inside !important; }',
+    ],
+    [
+      'a { --b: 1px; margin: var(--b); cursor: url(https://other.example/a.png), auto; }',
+      '.box a { --b: 1px; margin: var(--b); }',
+    ],
+    ['a { --b: "a;b" [c;d]; color: red; }', '.box a { --b: "a;b" [c;d]; color: red; }'],
+    ['select { appearance: base-select; }', '.box select { }'],
+    ['select { appearance: var(--b); }', '.box select { }'],
+    ['select { appearance: none; }', '.box select { appearance: none; }'],
+    ['select::picker(select), a { color: red; }', ''],
+    ['a::backdrop { color: red; }', ''],
+    ['a:has(b) { color: red; }', ''],
+    [
+      '[title="::a :has("]::before { color: red; }',
+      '.box [title="::a :has("]::before { color: red; }',
+    ],
     [`a { --b: 'url("data:image/x,' url(https://other.example/a.png) '")'; }`, '.box a { }'],
     [`a { --b: "'" url(https://other.example/a.png) "'"; }`, '.box a { }'],
     ['a { --b: "https://other.example/a.png"; }', '.box a { --b: "https://other.example/a.png"; }'],
@@ -88,6 +110,30 @@ describe('cleanCss', () => {
     expect(cleaned(`a { --b: url( '${image}' ) 'x' calc(1px); }`)).toBe(
       `.box a { --b: url("${location.origin}/news/img/a.png") 'x' calc(1px); }`,
     );
+  });
+
+  it('takes the image of a value with a variable from where the sheet is', () => {
+    expect(cleaned('a { background: var(--b) url(img/a.png); }')).toBe(
+      `.box a { background: var(--b) url("${location.origin}/news/css/img/a.png"); }`,
+    );
+  });
+
+  it.each([
+    'a{'.repeat(5000),
+    '@media all{'.repeat(5000),
+    `${':is('.repeat(5000)}a{}`,
+    'a{b:"}";'.repeat(5000),
+    'a{/*}*/'.repeat(5000),
+    'a{b:url(});'.repeat(5000),
+    'a{b:(};)'.repeat(5000),
+    'a { --b: u\\72l(/a.png); }',
+  ])('refuses a sheet that goes too deep, or could: %.12s', (css) => {
+    expect(() => cleaned(css)).toThrow('too many brackets');
+  });
+
+  it('reads brackets as a browser does', () => {
+    const css = '.a\\{ { --b: "{"; } '.repeat(60) + 'a { --b: url({); } '.repeat(60);
+    expect(cleanCss(css, BASE, '.box').cssRules).toHaveLength(120);
   });
 
   it('is fast with long values', () => {

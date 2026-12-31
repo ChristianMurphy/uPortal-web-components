@@ -26,8 +26,8 @@ export const TEMPLATE_CONTEXT = {
 export const TEMPLATES: readonly (readonly [template: string, output: string])[] = [
   ['plain text', 'plain text'],
   ['{{config.text}}', 'Tom &amp; "Jerry" &lt;b&gt;'],
-  ['{{{config.text}}}!', 'Tom &amp; "Jerry" <b>!</b>'],
-  ['{{&config.text}}!', 'Tom &amp; "Jerry" <b>!</b>'],
+  ['{{{config.text}}}', 'Tom &amp; "Jerry" <b></b>'],
+  ['{{&config.text}}', 'Tom &amp; "Jerry" <b></b>'],
   ['[{{config.zero}}|{{config.no}}|{{config.nothing}}|{{config.missing.deep}}]', '[0|false||]'],
   ['{{config.list}} {{config.object}}', 'a,b,c [object Object]'],
   ['{{config.list.length}} {{config.list.[1]}} {{config.[a key]}} {{config/key}}', '3 b spaced x'],

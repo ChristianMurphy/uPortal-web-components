@@ -23,13 +23,18 @@ export function safeUrl(value: string | null | undefined): string | undefined {
   return withProtocol(value, LINK_PROTOCOLS);
 }
 
-/** The address of an image: relative, http(s), or an image in the address itself. */
+/**
+ * The address of an image: relative, http(s), or an image in the address itself. One with a `<` is
+ * none: there the end of the attribute is missing, and the markup after it became the address.
+ */
 export function safeImage(value: string | null | undefined): string | undefined {
   const url = withProtocol(value, [...FORM_PROTOCOLS, 'data:']);
-  return url !== undefined &&
-    /^data:(?!image\/)/i.test(new URL(url, 'https://portal.invalid/').href)
-    ? undefined
-    : url;
+  if (url === undefined) {
+    return undefined;
+  }
+  const { href, protocol } = new URL(url, 'https://portal.invalid/');
+  const isWanted = protocol === 'data:' ? /^data:image\//i.test(href) : !url.includes('<');
+  return isWanted ? url : undefined;
 }
 
 /** The address that a form may be sent to: relative or http(s). */
