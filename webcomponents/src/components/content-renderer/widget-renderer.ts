@@ -1,16 +1,15 @@
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { define } from '../../lib/define';
 import { isObject, listIn, textIn, type JsonObject } from '../../lib/guards';
-import { markup } from '../../lib/markup';
+import { Markup } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
-import { defaults, restoreDefaults, text } from '../../lib/properties';
+import { data, defaults, restoreDefaults, text } from '../../lib/properties';
 import { safeUrl } from '../../lib/safe-url';
 import { ResourceController } from '../../state/resource-controller';
 import {
   catalog,
   contentStyles,
   loadContent,
-  markupMode,
   SOURCE_PROPERTIES,
   USER_INFO_URL,
 } from './portlet-renderer';
@@ -35,6 +34,7 @@ const PROPERTIES = {
   config: { attribute: 'config', fallback: {} },
   type: text('type'),
   url: text('url'),
+  isTemplateOwn: data(true),
   ...SOURCE_PROPERTIES,
 };
 
@@ -50,12 +50,16 @@ export class WidgetRenderer extends LitElement {
   declare config: string | object;
   declare type: string;
   declare url: string;
+  /** Whether the template comes from the page's own origin too; for scripts. */
+  declare isTemplateOwn: boolean;
   declare debug: boolean;
   declare tokenOrigins: string;
   declare contentOrigins: string;
   declare rawMarkup: boolean;
+  declare customElements: string;
 
   readonly #content = new ResourceController(this, loadData);
+  readonly #markup = new Markup(this);
   #settings: JsonObject = {};
   /** What the template makes, or undefined when it cannot be filled. */
   #made: string | undefined;
@@ -66,6 +70,11 @@ export class WidgetRenderer extends LitElement {
     focusStyles,
     contentStyles,
     css`
+      :host {
+        display: flex;
+        flex-direction: column;
+      }
+
       .widget {
         display: flex;
         flex: 1;
@@ -115,14 +124,14 @@ export class WidgetRenderer extends LitElement {
 
   /** Fills the template again when it, its settings or its data are others. */
   #fill(): void {
-    const { data } = this.#content;
-    const content = this.url ? data?.json : {};
+    const loaded = this.#content.data;
+    const content = this.url ? loaded?.json : {};
     const values = [this.template, this.#settings, this.type, content];
     if (values.every((value, index) => value === this.#filledWith[index])) {
       return;
     }
     this.#filledWith = values;
-    if (this.url && data === undefined) {
+    if (this.url && loaded === undefined) {
       this.#made = '';
       return;
     }
@@ -138,6 +147,15 @@ export class WidgetRenderer extends LitElement {
     }
   }
 
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    this.#markup.show(this.#made ?? '', {
+      isRaw: this.rawMarkup,
+      isOwn: this.isTemplateOwn && (!this.url || (this.#content.data?.isOwn ?? true)),
+      customElements: this.customElements,
+    });
+  }
+
   protected override render(): TemplateResult {
     const { problem } = this.#content;
     const isLoading = Boolean(this.url) && this.#content.isLoading;
@@ -148,10 +166,7 @@ export class WidgetRenderer extends LitElement {
           failure === undefined
             ? this.#made === undefined
               ? html`<p class="notice" role="alert">${catalog.text('status.failed')}</p>`
-              : html`<div
-                  class="content"
-                  ${markup(this.#made, markupMode(this.rawMarkup, this.url ? this.#content.data?.isOwn : true))}
-                ></div>`
+              : html`<div class="foreign-content"></div>`
             : problemNotice(catalog, failure, () => {
                 this.#content.reload();
               })

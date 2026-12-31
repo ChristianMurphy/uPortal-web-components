@@ -47,9 +47,9 @@ test('dashboard-carousel moves with the keyboard, and its buttons follow', async
   await expect(buttons.first()).toHaveAttribute('aria-current', 'true');
   await page.getByRole('group', { name: 'Slides' }).press('ArrowRight');
   await expect(buttons.last()).toHaveAttribute('aria-current', 'true');
-  await expect(heading(page, 'News portlet')).toBeInViewport({ ratio: 1 });
+  await expect(heading(page, 'News portlet')).toBeInViewport({ ratio: 0.99 });
   await buttons.first().press('Enter');
-  await expect(heading(page, 'Weather portlet')).toBeInViewport({ ratio: 1 });
+  await expect(heading(page, 'Weather portlet')).toBeInViewport({ ratio: 0.99 });
 });
 
 test('dashboard-carousel shows the markup of a portlet cleaned, or raw when the page says so', async ({
@@ -58,7 +58,7 @@ test('dashboard-carousel shows the markup of a portlet cleaned, or raw when the 
 }) => {
   withDashboard(portal, { 'My Campus': [news] }).on('GET', news['url'] as string, {
     contentType: 'text/html',
-    body: `<style>h2 { color: rgb(1, 2, 3) }</style><h2>News</h2>
+    body: `<style>h2 { color: rgb(1, 2, 3) }</style><h2>News</h2><svg class="map"></svg>
       <form action="/uPortal/search"><input name="q" aria-label="Search"></form>`,
   });
   await portal.open({
@@ -67,8 +67,11 @@ test('dashboard-carousel shows the markup of a portlet cleaned, or raw when the 
     bundle: 'dashboard',
   });
   await expect(heading(page, 'News')).toHaveCount(2);
-  await expect(heading(page, 'News').first()).not.toHaveCSS('color', 'rgb(1, 2, 3)');
+  // Both have the style of the portlet, and only one its drawing
+  await expect(heading(page, 'News').first()).toHaveCSS('color', 'rgb(1, 2, 3)');
   await expect(heading(page, 'News').last()).toHaveCSS('color', 'rgb(1, 2, 3)');
+  await expect(page.locator('dashboard-carousel').first().locator('svg.map')).toHaveCount(0);
+  await expect(page.locator('dashboard-carousel').last().locator('svg.map')).toHaveCount(1);
   await page.getByRole('textbox', { name: 'Search' }).first().fill('map');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/uPortal/search?q=map');

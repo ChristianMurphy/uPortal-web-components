@@ -54,6 +54,7 @@ export default defineConfig({
         optimizeDeps: {
           include: [
             'lit',
+            'lit/directives/keyed.js',
             'lit/directives/ref.js',
             'lit/directives/repeat.js',
             'lit/directives/style-map.js',

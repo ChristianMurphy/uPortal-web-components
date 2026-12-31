@@ -26,7 +26,7 @@ const ATTRIBUTES = words(
 );
 
 const PORTLET_ATTRIBUTES = words(
-  'class role tabindex',
+  'accept class download form inputmode loading novalidate role slot tabindex',
   'aria-atomic aria-busy aria-checked aria-controls aria-current aria-describedby aria-details',
   'aria-disabled aria-errormessage aria-expanded aria-haspopup aria-hidden aria-invalid',
   'aria-keyshortcuts aria-label aria-labelledby aria-level aria-live aria-modal aria-multiline',
@@ -80,6 +80,8 @@ export interface CleanHtmlOptions {
   readonly profile: keyof typeof PROFILES;
   /** Leaves out `<form>` tags but keeps what is in them, for markup of another origin. */
   readonly fieldsOnly?: boolean;
+  /** Keeps a custom element of this name, with its attributes. */
+  readonly keepsElement?: (name: string) => boolean;
 }
 
 /** The part of the HTML Sanitizer API used here, which TypeScript's DOM types do not have yet. */
@@ -88,7 +90,7 @@ interface SanitizingElement extends HTMLElement {
     html: string,
     options: {
       sanitizer: {
-        elements: string[];
+        elements: (string | { name: string; attributes: string[] })[];
         attributes: string[];
         replaceWithChildrenElements: string[];
         comments: boolean;
@@ -109,53 +111,20 @@ function hasSanitizer(element: HTMLElement): element is SanitizingElement {
   );
 }
 
-/** The elements that are not allowed, but whose content is wanted. */
-function unwrapped(container: HTMLElement, html: string, elements: string[]): string[] {
-  container.innerHTML = html;
-  const names = Array.from(container.querySelectorAll('*'), (element) =>
-    element.namespaceURI === container.namespaceURI ? element.localName : '',
-  );
-  return [...new Set(names)].filter(
-    (name) => name !== '' && !elements.includes(name) && !DROPPED.includes(name),
-  );
-}
+/**
+ * Attributes with which our own components send the ID token elsewhere or show markup that is not
+ * cleaned. That is for the page to decide, and not for the markup.
+ */
+const PAGE_ATTRIBUTES = /^(?:token-origins|content-origins|raw-markup|custom-elements)$/i;
 
-function sanitize(
-  html: string,
-  elements: string[],
-  { attributes, data }: Profile,
-): DocumentFragment {
-  // In a document of its own nothing loads or runs before the cleaning is done
-  const container = document.implementation.createHTMLDocument().createElement('div');
-  if (hasSanitizer(container)) {
-    const replaceWithChildrenElements = unwrapped(container, html, elements);
-    container.setHTML(html, {
-      sanitizer: {
-        elements,
-        attributes: [...attributes],
-        replaceWithChildrenElements,
-        comments: false,
-        dataAttributes: data,
-      },
-    });
-    // Not one of the page, where an image loads before its address is checked
-    const cleaned = container.ownerDocument.createDocumentFragment();
-    cleaned.append(...container.childNodes);
-    return cleaned;
-  }
-  // Safari has no Sanitizer API yet. Without this branch the library can go.
-  const cleaned: DocumentFragment | null = DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: elements,
-    ALLOWED_ATTR: [...attributes],
-    FORBID_CONTENTS: DROPPED,
-    ALLOW_ARIA_ATTR: false,
-    ALLOW_DATA_ATTR: data,
-    // It would drop fields with names such as "title", to protect properties of the document that
-    // elements in a shadow root do not hide
-    SANITIZE_DOM: false,
-    RETURN_DOM_FRAGMENT: true,
-  });
-  return cleaned ?? document.createDocumentFragment();
+/** Whether an attribute of a custom element can stay: no event handler, and no script as address. */
+function keepsAttribute({ name, value }: Attr): boolean {
+  const start = value.replaceAll(/[\s\p{Cc}]/gu, '').toLowerCase();
+  return (
+    !/^on/i.test(name) &&
+    !PAGE_ATTRIBUTES.test(name) &&
+    !/^(?:javascript|vbscript|blob|file|filesystem):|^data:(?!image\/)/.test(start)
+  );
 }
 
 // A field of a form can hide the methods of the form
@@ -169,6 +138,96 @@ const write = (element: Element, name: string, value: string | undefined): void 
   }
 };
 
+interface Parsed {
+  readonly container: HTMLElement;
+  /** The custom elements to keep, with the names of their attributes. */
+  readonly kept: ReadonlyMap<string, string[]>;
+  /** The elements that are not allowed, but whose content is wanted. */
+  readonly unwrapped: readonly string[];
+}
+
+function readElements(
+  html: string,
+  elements: readonly string[],
+  attributes: readonly string[],
+  keepsElement: (name: string) => boolean,
+): Parsed {
+  const container = document.implementation.createHTMLDocument().createElement('div');
+  container.innerHTML = html;
+  const kept = new Map<string, string[]>();
+  const unwrapped = new Set<string>();
+  for (const element of container.querySelectorAll('*')) {
+    const { localName: name } = element;
+    // DOMPurify drops what has it
+    write(element, 'is', undefined);
+    if (element.namespaceURI !== container.namespaceURI) {
+      continue;
+    }
+    if (name.includes('-') && keepsElement(name)) {
+      // The Sanitizer API refuses a list that names an attribute twice, or one that all elements have
+      const names = Array.from(element.attributes)
+        .filter(keepsAttribute)
+        .map((attribute) => attribute.name)
+        .filter((attribute) => !attributes.includes(attribute) && !attribute.startsWith('data-'));
+      kept.set(name, [...new Set([...(kept.get(name) ?? []), ...names])]);
+    } else if (!elements.includes(name) && !DROPPED.includes(name)) {
+      unwrapped.add(name);
+    }
+  }
+  return { container, kept, unwrapped: [...unwrapped] };
+}
+
+function sanitize(
+  html: string,
+  elements: string[],
+  { attributes, data }: Profile,
+  { container: parsed, kept, unwrapped }: Parsed,
+): DocumentFragment {
+  // In a document of its own nothing loads or runs before the cleaning is done
+  const container = document.implementation.createHTMLDocument().createElement('div');
+  if (hasSanitizer(container)) {
+    container.setHTML(html, {
+      sanitizer: {
+        elements: [
+          ...elements,
+          ...Array.from(kept, ([name, names]) => ({ name, attributes: names })),
+        ],
+        attributes: [...attributes],
+        replaceWithChildrenElements: [...unwrapped],
+        comments: false,
+        dataAttributes: data,
+      },
+    });
+    // Not one of the page, where an image loads before its address is checked
+    const cleaned = container.ownerDocument.createDocumentFragment();
+    cleaned.append(...container.childNodes);
+    return cleaned;
+  }
+  // Safari has no Sanitizer API yet. Without this branch the library can go.
+  const cleaned: DocumentFragment | null = DOMPurify.sanitize(parsed, {
+    ALLOWED_TAGS: elements,
+    ALLOWED_ATTR: [...attributes],
+    FORBID_CONTENTS: DROPPED,
+    ALLOW_ARIA_ATTR: false,
+    ALLOW_DATA_ATTR: data,
+    CUSTOM_ELEMENT_HANDLING: {
+      tagNameCheck: (name) => kept.has(name),
+      attributeNameCheck: (name) => !/^on/i.test(name),
+      allowCustomizedBuiltInElements: false,
+    },
+    // It would drop fields with names such as "title", to protect properties of the document that
+    // elements in a shadow root do not hide
+    SANITIZE_DOM: false,
+    // It would drop an attribute with `-->` in it. The nodes are not made text again
+    SAFE_FOR_XML: false,
+    RETURN_DOM_FRAGMENT: true,
+  });
+  const fragment = parsed.ownerDocument.createDocumentFragment();
+  // Without the element around it that was parsed
+  fragment.append(...(cleaned?.firstElementChild?.childNodes ?? []));
+  return fragment;
+}
+
 /** Leaves only the styles of the profile, with plain values and colors. */
 function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefined {
   const { style } = document.createElement('span');
@@ -176,8 +235,13 @@ function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefin
   for (const name of Array.from(style)) {
     const value = style.getPropertyValue(name);
     const functions = value.replaceAll(/\b(?:rgb|hsl)a?\(/gi, '');
-    // A negative margin could move it over what is around it
-    if (!keepsStyle(name, element) || functions.includes('(') || value.startsWith('-')) {
+    // A negative margin could move it over what is around it. A part of `margin: var(--a)` is empty
+    if (
+      value === '' ||
+      !keepsStyle(name, element) ||
+      functions.includes('(') ||
+      value.startsWith('-')
+    ) {
       style.removeProperty(name);
     }
   }
@@ -191,10 +255,21 @@ function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefin
  */
 export function cleanHtml(
   html: string,
-  { profile: name, fieldsOnly = false }: CleanHtmlOptions,
+  { profile: name, fieldsOnly = false, keepsElement = () => false }: CleanHtmlOptions,
 ): DocumentFragment {
   const profile = PROFILES[name];
-  const fragment = sanitize(html, fieldsOnly ? ELEMENTS : [...ELEMENTS, 'form'], profile);
+  const elements = fieldsOnly ? ELEMENTS : [...ELEMENTS, 'form'];
+  const custom = readElements(html, elements, profile.attributes, keepsElement);
+  const fragment = sanitize(html, elements, profile, custom);
+  for (const element of fragment.querySelectorAll('*')) {
+    if (custom.kept.has(element.localName)) {
+      for (const attribute of Array.from(element.attributes)) {
+        if (!keepsAttribute(attribute)) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+    }
+  }
   for (const element of fragment.querySelectorAll('[style]')) {
     write(element, 'style', cleanStyle(element, profile));
   }
@@ -212,9 +287,24 @@ export function cleanHtml(
     write(link, 'rel', 'noopener noreferrer');
   }
   for (const form of fragment.querySelectorAll('form[target]')) {
-    if (!/^_(?:self|parent|top)$/i.test(read(form, 'target') ?? '')) {
-      write(form, 'target', '_blank');
+    const target = read(form, 'target') ?? '';
+    if (!/^_(?:self|parent|top)$/i.test(target)) {
+      write(form, 'target', target === '' ? undefined : '_blank');
     }
   }
   return fragment;
+}
+
+/** A style sheet in markup: its text, or the address of one. */
+export type FoundStyle = { readonly css: string } | { readonly href: string };
+
+/** The style sheets in markup, in order. */
+export function stylesIn(html: string): FoundStyle[] {
+  const { body } = document.implementation.createHTMLDocument();
+  body.innerHTML = html;
+  return Array.from(body.querySelectorAll('style, link[rel~="stylesheet" i][href]'), (element) =>
+    element.localName === 'style'
+      ? { css: element.textContent }
+      : { href: element.getAttribute('href') ?? '' },
+  );
 }

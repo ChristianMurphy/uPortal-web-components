@@ -55,16 +55,27 @@ the console says so.
 Text, headings, lists, tables, links, images and forms stay, with classes, ids, roles, `aria-` and `data-`
 attributes. The rest goes:
 
-- Scripts and event handlers such as `onclick`, style sheets, frames, drawings (`svg`), audio and video.
-- The tags of other elements, such as custom elements. What is in them stays.
+- Scripts and event handlers such as `onclick`, frames, drawings (`svg`), audio, video and column groups.
 - Addresses that are not `http`, `https` or relative. Links can be `mailto` and `tel` too, and an image can be
   in its address (`data:image/`).
-- In a `style` attribute, everything but text, colors, sizes, margins, padding and borders. So nothing is placed
-  over the page.
-- The `<form>` tag when the content comes from another origin. Its fields stay.
+- Attributes that are none of the usual ones, such as `srcset`.
+- In a `style` attribute, everything but text, colors, sizes, margins, padding and borders.
 
-`raw-markup` turns this off for a page that trusts the source. With it, `<script>` still does not run, but
-event handlers do. The styles of the page do not reach the content, and its style sheets do not reach the page.
+Markup of the page's own origin also keeps these, and markup of another origin does not:
+
+- The `<form>` tag. Without it the fields stay.
+- Style sheets, in a `<style>` or by the address of a `<link>` to the page's own origin. They apply to the
+  portlet alone. Imports, fonts, images of other origins and `position: fixed` go.
+- Custom elements that the page has defined, or that it names in `custom-elements`. Their attributes stay, but
+  for event handlers, addresses of scripts, and the attributes `token-origins`, `content-origins`,
+  `custom-elements` and `raw-markup`. Of any other element only the tag goes, and what is in it stays. A
+  portlet cannot define its element here, because its scripts do not run.
+
+Whatever a portlet places where, it stays inside its box.
+
+`raw-markup` turns the cleaning off for a page that trusts the source. With it, `<script>` still does not run,
+but event handlers do. The styles of the page do not reach the content, and its style sheets do not reach the
+page.
 
 ## Templates
 
@@ -73,9 +84,10 @@ A template has the syntax of Handlebars 4.7, with its helpers `if`, `unless`, `e
 are no partials, decorators or helpers of the site.
 
 The template gets `config`, `content` (the JSON of `url`, or an empty object) and `$root.tabContext` (the
-`type`). It sees only what the data itself has. `{{{markup}}}` is cleaned as the rest is.
+`type`). It sees only what the data itself has, and nothing for a function. `{{{markup}}}` is cleaned as the rest is.
 
-A template can have 100,000 characters, make 1,000,000, repeat 10,000 times and have 50 blocks in one another.
+A template can have 100,000 characters, make 1,000,000, repeat 10,000 times, fill 200,000 parts and go 50 levels
+deep.
 
 Below it are the links in `config.links`, each with `title`, `href` and `target`, and the text of
 `config.launchText`.

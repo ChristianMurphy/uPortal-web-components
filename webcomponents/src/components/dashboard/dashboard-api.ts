@@ -1,6 +1,5 @@
 import { isObject, listIn, textIn, type JsonObject } from '../../lib/guards';
-import { fetchJson } from '../../lib/portal-api';
-import { USER_INFO_URL } from '../content-renderer/portlet-renderer';
+import { loadContent, USER_INFO_URL } from '../content-renderer/portlet-renderer';
 
 /** A portlet of the dashboard, with the settings of its widget if it has one. */
 export interface Card {
@@ -14,6 +13,8 @@ export interface Card {
         readonly config: unknown;
         readonly url: string;
         readonly type: string;
+        /** Whether it is from the page's own origin. */
+        readonly isOwn: boolean;
       }
     | undefined;
 }
@@ -31,9 +32,10 @@ export interface DashboardRequest {
   readonly regionName: string;
   readonly debug: boolean;
   readonly tokenOrigins: string;
+  readonly contentOrigins: string;
 }
 
-function readCard(portlet: JsonObject): Card {
+function readCard(portlet: JsonObject, isOwn: boolean): Card {
   const template = textIn(portlet['widgetTemplate']);
   const parameters = isObject(portlet['parameters']) ? portlet['parameters'] : {};
   return {
@@ -50,21 +52,23 @@ function readCard(portlet: JsonObject): Card {
             // Version 1 read one of them in the carousel and the other in the grid
             url: textIn(portlet['widgetURL']) ?? textIn(portlet['widgetUrl']) ?? '',
             type: textIn(portlet['widgetType']) ?? '',
+            isOwn,
           },
   };
 }
 
 /** The folders of a region of the user's layout. */
 export async function loadDashboard(
-  { layoutUrl, layoutDocUrl, regionName, debug, tokenOrigins }: DashboardRequest,
+  { layoutUrl, layoutDocUrl, regionName, debug, ...origins }: DashboardRequest,
   signal: AbortSignal,
 ): Promise<Folder[]> {
   const ask = async (url: string) => {
     const userInfoUrl = debug ? undefined : USER_INFO_URL;
-    const body = await fetchJson({ url, userInfoUrl, tokenOrigins, signal });
-    return isObject(body) ? body['layout'] : undefined;
+    const { text, isOwn } = await loadContent({ url, userInfoUrl, ...origins }, signal);
+    const body: unknown = JSON.parse(text);
+    return { layout: isObject(body) ? body['layout'] : undefined, isOwn };
   };
-  const [layout, documents] = await Promise.all([
+  const [layoutAnswer, documentAnswer] = await Promise.all([
     ask(layoutUrl),
     layoutDocUrl === undefined
       ? undefined
@@ -74,10 +78,12 @@ export async function loadDashboard(
           return undefined;
         }),
   ]);
+  const { layout } = layoutAnswer;
+  const isOwn = layoutAnswer.isOwn && (documentAnswer?.isOwn ?? true);
   const region = listIn(isObject(layout) ? layout['regions'] : undefined)
     .filter(isObject)
     .find(({ name }) => name === regionName);
-  const known = listIn(documents).filter(isObject);
+  const known = listIn(documentAnswer?.layout).filter(isObject);
   return listIn(region?.['folders'])
     .filter(isObject)
     .map((folder) => ({
@@ -85,7 +91,7 @@ export async function loadDashboard(
       cards: listIn(folder['content'])
         .filter(isObject)
         .map((portlet) =>
-          readCard({ ...portlet, ...known.find(({ fname }) => fname === portlet['fname']) }),
+          readCard({ ...portlet, ...known.find(({ fname }) => fname === portlet['fname']) }, isOwn),
         ),
     }));
 }

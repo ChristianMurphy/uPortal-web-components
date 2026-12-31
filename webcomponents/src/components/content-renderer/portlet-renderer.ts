@@ -1,6 +1,6 @@
 import { css, html, LitElement, type PropertyValues, type TemplateResult } from 'lit';
 import { define } from '../../lib/define';
-import { markup, type MarkupMode } from '../../lib/markup';
+import { Markup } from '../../lib/markup';
 import { Catalog } from '../../lib/messages';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { fetchContent } from '../../lib/portal-api';
@@ -16,6 +16,7 @@ export const SOURCE_PROPERTIES = {
   tokenOrigins: text('token-origins'),
   contentOrigins: text('content-origins'),
   rawMarkup: flag('raw-markup'),
+  customElements: text('custom-elements'),
 };
 
 const PROPERTIES = { portletHtmlUrl: text('portlet-html-url'), ...SOURCE_PROPERTIES };
@@ -30,18 +31,16 @@ export function loadContent(
   return fetchContent({ ...request, signal });
 }
 
-/** Forms stay in markup of the portal itself: another site could ask for a password with one. */
-export const markupMode = (isRaw: boolean, isOwn = true): MarkupMode =>
-  isRaw ? 'raw' : isOwn ? 'with-forms' : 'without-forms';
-
-/** Content from elsewhere stays inside its box. */
+/** Content from elsewhere stays inside its box, whatever its styles place where. */
 export const contentStyles = css`
-  .content {
-    overflow: auto clip;
+  .foreign-content {
+    position: relative;
+    contain: layout paint;
+    overflow: auto hidden;
     overflow-wrap: break-word;
   }
 
-  .content img {
+  .foreign-content img {
     max-width: 100%;
   }
 `;
@@ -58,8 +57,10 @@ export class PortletRenderer extends LitElement {
   declare tokenOrigins: string;
   declare contentOrigins: string;
   declare rawMarkup: boolean;
+  declare customElements: string;
 
   readonly #portlet = new ResourceController(this, loadContent);
+  readonly #markup = new Markup(this);
 
   static override styles = [noticeStyles, focusStyles, contentStyles];
 
@@ -81,16 +82,25 @@ export class PortletRenderer extends LitElement {
     }
   }
 
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    const data = this.portletHtmlUrl ? this.#portlet.data : undefined;
+    this.#markup.show(data?.text ?? '', {
+      isRaw: this.rawMarkup,
+      isOwn: data?.isOwn ?? true,
+      customElements: this.customElements,
+    });
+  }
+
   protected override render(): TemplateResult {
-    const { data, problem, isLoading } = this.#portlet;
+    const hasAddress = this.portletHtmlUrl !== '';
+    const problem = hasAddress ? this.#portlet.problem : undefined;
+    const isLoading = hasAddress && this.#portlet.isLoading;
     return html`<div tabindex="-1" data-retry-focus>
       ${statusNotice(isLoading ? catalog.text('status.loading') : '')}
       ${
         problem === undefined
-          ? html`<div
-              class="content"
-              ${markup(data?.text ?? '', markupMode(this.rawMarkup, data?.isOwn))}
-            ></div>`
+          ? html`<div class="foreign-content"></div>`
           : problemNotice(catalog, problem, () => {
               this.#portlet.reload();
             })

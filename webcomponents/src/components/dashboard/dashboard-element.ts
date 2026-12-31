@@ -34,6 +34,7 @@ export abstract class DashboardElement extends LitElement {
   declare tokenOrigins: string;
   declare contentOrigins: string;
   declare rawMarkup: boolean;
+  declare customElements: string;
 
   readonly #folders = new ResourceController(this, loadDashboard);
 
@@ -75,6 +76,7 @@ export abstract class DashboardElement extends LitElement {
       regionName: this.regionName,
       debug: this.debug,
       tokenOrigins: this.tokenOrigins,
+      contentOrigins: this.contentOrigins,
     });
   }
 
@@ -126,16 +128,19 @@ export abstract class DashboardElement extends LitElement {
           .tokenOrigins=${this.tokenOrigins}
           .contentOrigins=${this.contentOrigins}
           .rawMarkup=${this.rawMarkup}
+          .customElements=${this.customElements}
         ></content-portlet-renderer>`
       : html`<content-widget-renderer
           .template=${widget.template}
           .config=${widget.config}
           .url=${widget.url}
           .type=${widget.type}
+          .isTemplateOwn=${widget.isOwn}
           .debug=${this.debug}
           .tokenOrigins=${this.tokenOrigins}
           .contentOrigins=${this.contentOrigins}
           .rawMarkup=${this.rawMarkup}
+          .customElements=${this.customElements}
         ></content-widget-renderer>`;
   }
 }

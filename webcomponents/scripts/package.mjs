@@ -69,7 +69,7 @@ for (const [name, { file = name, description }] of Object.entries(PACKAGES)) {
   copyFileSync(join(root, '..', 'LICENSE'), join(directory, 'LICENSE'));
   // The pages of the other packages are not in this one
   const readme = readFileSync(join(root, 'docs', `${name}.md`), 'utf8').replaceAll(
-    /\]\(([\w-]+\.md)\)/g,
+    /\]\(([\w-]+\.md(?:#[\w-]+)?)\)/g,
     (_link, page) => `](${repository}/blob/master/webcomponents/docs/${page})`,
   );
   writeFileSync(join(directory, 'README.md'), readme);

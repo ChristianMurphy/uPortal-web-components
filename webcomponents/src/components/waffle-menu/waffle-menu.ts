@@ -40,7 +40,7 @@ const catalog = new Catalog({
 
 /** Links that the page puts into the header or footer, in the menu's colors. */
 // Outweighs the rules of a page header for its links, which are often white
-const SLOTTED_LINKS = 'waffle-menu:not(#_) :is(a[slot], [slot] a)';
+const SLOTTED_LINKS = 'waffle-menu:not(#_) :is(a[slot], [slot] a):not(.btn)';
 const PAGE_RULES = `
   ${SLOTTED_LINKS} {
     display: block;

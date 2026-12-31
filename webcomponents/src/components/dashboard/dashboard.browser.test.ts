@@ -29,7 +29,7 @@ const inside = (element: Element, selector: string) => [
 ];
 const texts = (element: Element) =>
   inside(element, 'content-portlet-renderer, content-widget-renderer').map((renderer) =>
-    renderer.shadowRoot?.querySelector('.content')?.textContent.trim(),
+    renderer.shadowRoot?.querySelector('.foreign-content')?.textContent.trim(),
   );
 
 describe('dashboard-content-grid', () => {
@@ -129,6 +129,27 @@ describe('dashboard-content-grid', () => {
     expect(await axeViolations(element)).toEqual([]);
   });
 
+  it('takes its widgets by the rules of content', async () => {
+    const url = 'https://layout.example.edu/a.json';
+    const form = '<form action="/a"><input name="b"></form>Text';
+    server.on('GET', url, json(layoutOf({ One: [card('a', 'A', { widgetTemplate: form })] })));
+    const element = await mount(`layout-api-url="${url}"`);
+    await vi.waitFor(() => {
+      expect(inside(element, '[role=alert]')).toHaveLength(1);
+    });
+    expect(server.requestsTo(url)).toHaveLength(0);
+    element.contentOrigins = 'https://layout.example.edu';
+    await vi.waitFor(() => {
+      expect(texts(element)).toEqual(['Text']);
+    });
+    const widget = () => inside(element, 'content-widget-renderer')[0]!.shadowRoot!;
+    expect(widget().querySelector('form')).toBeNull();
+    element.rawMarkup = true;
+    await vi.waitFor(() => {
+      expect(widget().querySelector('form')).not.toBeNull();
+    });
+  });
+
   it('can try again after a failure', async () => {
     server.on('GET', LAYOUT, text('', 401));
     const element = await mount();
@@ -164,6 +185,16 @@ describe('dashboard-carousel', () => {
     });
     await vi.waitFor(() => {
       expect(current()).toEqual(['One']);
+    });
+    // Another layout starts at its first folder
+    inside(element, '.btn')[1]!.click();
+    await vi.waitFor(() => {
+      expect(current()).toEqual(['Two']);
+    });
+    server.on('GET', '/other.json', json(layoutOf({ Four: [news], Five: [news] })));
+    element.layoutApiUrl = '/other.json';
+    await vi.waitFor(() => {
+      expect(current()).toEqual(['Four']);
     });
     element.slickOptions = { dots: true };
     await element.updateComplete;

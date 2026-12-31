@@ -27,7 +27,7 @@ const MENU = 'user-profile-menu:not(#_)';
 /** Links that the page puts into the menu as a Bootstrap list. It may have no Bootstrap of its own. */
 const ITEM = `${MENU} .list-group-item`;
 const PAGE_RULES = `
-  ${MENU} a {
+  ${MENU} a:not(.btn, .list-group-item) {
     color: var(--user-profile-menu-fg-color, #495057);
     text-decoration: none;
   }

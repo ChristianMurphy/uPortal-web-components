@@ -404,7 +404,9 @@ export class ContentCarousel extends LitElement {
 
   /** Moves to a slide, counted from 0. */
   goTo(index: number): void {
-    this.#move(index);
+    if (Number.isInteger(index) && index >= 0 && index < this.#slider.count) {
+      this.#move(index);
+    }
   }
 
   #move(index: number | undefined, direction?: Direction): void {

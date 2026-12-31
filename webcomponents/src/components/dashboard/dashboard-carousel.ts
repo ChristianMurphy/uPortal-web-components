@@ -1,4 +1,5 @@
 import { css, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { define } from '../../lib/define';
 import { detailOf } from '../../lib/guards';
@@ -24,6 +25,7 @@ export class DashboardCarousel extends DashboardElement {
   declare private current: number;
 
   readonly #carousel = createRef<ContentCarousel>();
+  #folders: readonly Folder[] | undefined;
   #settings: Readonly<Record<string, unknown>> = {};
 
   static override styles = [
@@ -34,7 +36,7 @@ export class DashboardCarousel extends DashboardElement {
         align-items: stretch;
         justify-content: space-evenly;
         box-sizing: border-box;
-        height: var(--dash-carousel-slick-item-height, 100%);
+        height: var(--dash-carousel-slick-item-height, auto);
       }
 
       .slide > div {
@@ -49,6 +51,10 @@ export class DashboardCarousel extends DashboardElement {
         background-color: #fff;
         border: var(--dash-carousel-item-border, 1px solid #ccc);
         border-radius: var(--dash-carousel-item-border-radius, 0);
+      }
+
+      .slide > div > * {
+        flex: 1 1 auto;
       }
 
       .buttons {
@@ -129,8 +135,15 @@ export class DashboardCarousel extends DashboardElement {
   }
 
   protected override renderFolders(folders: readonly Folder[]): TemplateResult {
+    if (folders !== this.#folders) {
+      // Other folders get another carousel, which starts at the first
+      this.#folders = folders;
+      this.current = 0;
+    }
     const hasButtons = this.#settings['dots'] !== true && folders.length > 1;
-    return html`<content-carousel
+    return html`${keyed(
+      folders,
+      html`<content-carousel
         ${ref(this.#carousel)}
         type="passthrough"
         .slickOptions=${this.#settings}
@@ -142,14 +155,15 @@ export class DashboardCarousel extends DashboardElement {
               ${cards.map((card) => html`<div>${this.renderCard(card)}</div>`)}
             </div>`,
         )}
-      </content-carousel>
-      ${
-        hasButtons
-          ? html`<ul class="buttons" role="list">
-              ${folders.map(({ name }, index) => this.#renderButton(name, index))}
-            </ul>`
-          : nothing
-      }`;
+      </content-carousel>`,
+    )}
+    ${
+      hasButtons
+        ? html`<ul class="buttons" role="list">
+            ${folders.map(({ name }, index) => this.#renderButton(name, index))}
+          </ul>`
+        : nothing
+    }`;
   }
 
   #renderButton(name: string, index: number): TemplateResult {

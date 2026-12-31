@@ -71,7 +71,7 @@ focus back to the button. It closes too when the focus or a click goes elsewhere
   `btn`, loads Bootstrap itself.
 - Slotted content is the page's own, so the page's styles and scripts apply to it. An icon font of the page
   works in it without a `<link>` of its own. The links keep the menu's color, whatever a page header says
-  of its links.
+  of its links, except those with the class `btn`.
 - The bars of the header and footer are there when the page fills their slots.
 - Escape closes the menu, and it stays inside a narrow window.
 - Text follows `--up-rem-scale`, which uPortal 6's skin sets.

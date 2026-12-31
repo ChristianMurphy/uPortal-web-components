@@ -20,6 +20,7 @@ One file, `dashboard.js`, defines two elements that show the portlets in a regio
 | `slick-options`       | `{}`                                | Carousel: settings as JSON, or as an object in `slickOptions` |
 | `content-origins`     | none                                | Other origins that may give the content of portlets           |
 | `token-origins`       | none                                | Other origins that may have the user's ID token               |
+| `custom-elements`     | none                                | Names of custom elements that stay in the markup of portlets  |
 | `raw-markup`          | `false`                             | Shows the markup of portlets as it is, without cleaning it    |
 | `debug`               | `false`                             | Sends no ID token                                             |
 
@@ -45,7 +46,8 @@ Grid, starting with `--dcg-`: `container-flex`, `container-flex-flow`, `containe
   with `widgetConfig`, `widgetType` and the JSON of `widgetURL` or `widgetUrl`.
 
 [The content renderers](content-renderer.md) load and show the portlets. That page has the rules for origins,
-the ID token and the markup, which `token-origins`, `content-origins` and `raw-markup` pass on.
+the ID token and the markup, which `token-origins`, `content-origins`, `custom-elements` and `raw-markup` pass
+on. They hold for the layout and the layout documents too, because these can have templates.
 
 A portlet with the `lifecycleState` `MAINTENANCE` is not asked for. It says "Out of Service", with the
 publishing parameter `customMaintenanceMessage`.
@@ -64,7 +66,8 @@ publishing parameter `customMaintenanceMessage`.
 
 - One file without Vue or jQuery. It can be a module or a plain script.
 - The slides are those of [content-carousel](content-carousel.md): each is there once for a screen reader, and
-  a mouse, a finger and the arrow keys move them.
+  a mouse, a finger and the arrow keys move them. Tab goes on to the links of the next slide, which comes
+  into view.
 - The markup of portlets is cleaned, unless `raw-markup` is set.
   [The content renderers](content-renderer.md) say what goes.
 - Portlets and widgets come from the page's own origin. Another one gives them when `content-origins` names it,

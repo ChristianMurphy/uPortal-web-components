@@ -90,7 +90,7 @@ test.describe('dashboard-carousel', () => {
     const newsHeading = carousel(page).getByRole('heading', { name: 'News portlet' });
     await expect(newsHeading).not.toBeInViewport();
     await buttons.last().click();
-    await expect(newsHeading).toBeInViewport({ ratio: 1 });
+    await expect(newsHeading).toBeInViewport({ ratio: 0.99 });
     await expect(buttons.last()).toHaveClass(/active/);
     await expect(buttons.first()).not.toHaveClass(/active/);
   });

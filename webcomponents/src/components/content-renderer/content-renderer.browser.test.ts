@@ -23,7 +23,8 @@ afterEach(() => {
   logged.mockRestore();
 });
 
-const content = (element: Element) => element.shadowRoot!.querySelector('.content')?.innerHTML;
+const content = (element: Element) =>
+  element.shadowRoot!.querySelector('.foreign-content')?.innerHTML;
 const alertOf = (element: Element) =>
   element.shadowRoot!.querySelector('[role=alert]')?.textContent.trim();
 
@@ -57,15 +58,48 @@ describe('renderTemplate', () => {
     ['{{#shout config.key}}{{/shout}}', '"shout", which is no helper'],
     ['{{#each}}{{/each}}', '#each takes one value'],
     ['x'.repeat(LIMITS.template + 1), 'characters'],
-    [`${'{{#if config.yes}}'.repeat(60)}x${'{{/if}}'.repeat(60)}`, 'blocks in one another'],
+    [`${'{{#if config.yes}}'.repeat(51)}x${'{{/if}}'.repeat(51)}`, 'levels deep'],
+    [`{{#if a}}${'{{else if a}}'.repeat(50)}{{/if}}`, 'levels deep'],
+    [`{{lookup ${'(lookup a '.repeat(51)}`, 'levels deep'],
   ])('refuses %s', (template, reason) => {
     expect(() => renderTemplate(template, context)).toThrow(reason);
+  });
+
+  it('goes as deep as it may, and comments do not count', () => {
+    const deep = `${'{{#if config.yes}}'.repeat(50)}x${'{{/if}}'.repeat(50)}`;
+    expect(renderTemplate(deep, context)).toBe('x');
+    expect(renderTemplate(`${'{{!-- {{#if a}} (((( --}}'.repeat(60)}{{! ( }}x`, context)).toBe('x');
+    expect(renderTemplate('{{#if config.yes}}x{{/if}}'.repeat(60), context)).toBe('x'.repeat(60));
+  });
+
+  it('is fast with what the parser takes long for', () => {
+    const start = performance.now();
+    for (const part of ['{{#a}}', '{{else if a}}', '{{a (a ', '(', '{{!--', '{{']) {
+      const template = part.repeat(Math.floor(99_000 / part.length));
+      try {
+        renderTemplate(template, context);
+      } catch (error) {
+        expect(error).toHaveProperty('name', 'TemplateError');
+      }
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it('gives nothing for a function, and the place in an array with holes', () => {
+    const list: unknown[] = [];
+    list[2] = 'c';
+    const page = { now: () => 'called', list };
+    expect(renderTemplate('[{{now}}]{{#each list}}{{@index}}{{@first}}{{/each}}', page)).toBe(
+      '[]2false',
+    );
   });
 
   it('refuses to repeat or to grow without an end', () => {
     const list = Array.from({ length: 150 }, () => 'x'.repeat(100));
     const twice = '{{#each list}}{{#each ../list}}{{/each}}{{/each}}';
     expect(() => renderTemplate(twice, { list })).toThrow('repeats more than');
+    const silent = `{{#each list}}${'{{none}}'.repeat(2000)}{{/each}}`;
+    expect(() => renderTemplate(silent, { list })).toThrow('parts to fill');
     const long = `{{#each list}}${'{{../list}}'.repeat(5)}{{/each}}`;
     expect(() => renderTemplate(long, { list })).toThrow('makes more than');
   });
@@ -143,8 +177,79 @@ describe('content-portlet-renderer', () => {
     await vi.waitFor(() => {
       expect(content(element)).toBe('<p>Back</p>');
     });
+    element.removeAttribute('portlet-html-url');
+    await element.updateComplete;
+    expect(content(element)).toBe('');
     const empty = await fixture('<content-portlet-renderer></content-portlet-renderer>');
     expect(content(empty)).toBe('');
+  });
+});
+
+describe('the styles and custom elements of a portlet', () => {
+  const mount = async (html: string, attributes = '') => {
+    server.on('GET', PORTLET, text(html));
+    const element = await fixture<PortletRenderer>(
+      `<content-portlet-renderer portlet-html-url="${PORTLET}" ${attributes}></content-portlet-renderer>`,
+    );
+    await vi.waitFor(() => {
+      expect(content(element)).not.toBe('');
+    });
+    return element;
+  };
+  const styleOf = (element: Element, selector: string) =>
+    getComputedStyle(element.shadowRoot!.querySelector(selector)!);
+
+  it('keeps style sheets, in the page and by address, for the portlet alone', async () => {
+    server.on('GET', '/css/news.css', text('.b { color: rgb(4, 5, 6) } .a { width: 9px }'));
+    const element = await mount(
+      `<link rel="stylesheet" href="/css/news.css"><style>.a, div { color: rgb(1, 2, 3); display: block }
+        [role] { display: none !important }</style><b class="a">A</b><i class="b">B</i>`,
+    );
+    await vi.waitFor(() => {
+      expect(styleOf(element, '.a').color).toBe('rgb(1, 2, 3)');
+      expect(styleOf(element, '.a').width).toBe('9px');
+      expect(styleOf(element, '.b').color).toBe('rgb(4, 5, 6)');
+    });
+    expect(styleOf(element, '.status').display).not.toBe('none');
+    // Another portlet has other styles
+    server.on('GET', '/other.html', text('<b class="a">Other</b>'));
+    element.portletHtmlUrl = '/other.html';
+    await vi.waitFor(() => {
+      expect(content(element)).toContain('Other');
+    });
+    expect(styleOf(element, '.a').color).not.toBe('rgb(1, 2, 3)');
+  });
+
+  it('shows the portlet without a style sheet that it cannot have', async () => {
+    server.on('GET', '/gone.css', () => Promise.reject(new TypeError('offline')));
+    const element = await mount(
+      `<link rel="stylesheet" href="https://other.example.org/a.css"><link rel="stylesheet" href="/gone.css">
+        <link rel="stylesheet" href="/missing.css"><style>b { color: rgb(1, 2, 3) }</style><b>A</b>`,
+    );
+    await vi.waitFor(() => {
+      expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
+    });
+    expect(server.requestsTo('https://other.example.org/a.css')).toHaveLength(0);
+  });
+
+  it('keeps what a portlet places inside its box', async () => {
+    const element = await mount('<style>b { position: absolute; top: -900px }</style><b>A</b>');
+    const box = getComputedStyle(element.shadowRoot!.querySelector('.foreign-content')!);
+    expect(box.contain).toContain('paint');
+  });
+
+  it('keeps custom elements that the page defines or names', async () => {
+    const html = `<content-widget-renderer template="Hello" raw-markup="true" onclick="void 0"
+      content-origins="https://a.example"></content-widget-renderer>
+      <x-listed data-a="b" href="javascript:void 0"><b>In</b></x-listed><x-other><i>Text</i></x-other>`;
+    const element = await mount(html, 'custom-elements="x-listed x-more"');
+    const widget = element.shadowRoot!.querySelector('content-widget-renderer')!;
+    expect(widget.getAttributeNames()).toEqual(['template']);
+    expect(content(widget)).toBe('Hello');
+    const listed = element.shadowRoot!.querySelector('x-listed')!;
+    expect(listed.outerHTML).toBe('<x-listed data-a="b"><b>In</b></x-listed>');
+    expect(element.shadowRoot!.querySelector('x-other')).toBeNull();
+    expect(element.shadowRoot!.querySelector('i')).not.toBeNull();
   });
 });
 
@@ -211,5 +316,13 @@ describe('content-widget-renderer', () => {
     element.url = '';
     await element.updateComplete;
     expect(content(element)).toBe('Hello ');
+    element.type = 'home';
+    element.template = '{{$root.tabContext}}<form></form>';
+    await element.updateComplete;
+    expect(content(element)).toBe('home<form></form>');
+    element.type = 'work';
+    element.isTemplateOwn = false;
+    await element.updateComplete;
+    expect(content(element)).toBe('work');
   });
 });

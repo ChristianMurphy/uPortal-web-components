@@ -20,6 +20,7 @@ const KEPT = [
   '<form action="/answer" method="POST"><label for="why">Why</label><input id="why" name="why"></form>',
   '<form action="/answer" target="_self"><button name="matches" value="1">Go</button></form>',
   '<p data-a="b" class="c">Text</p>',
+  '<a href="/a.pdf" download="" title="a --&gt; b">Text</a>',
   '5 &lt; 6 &amp; 7',
 ];
 

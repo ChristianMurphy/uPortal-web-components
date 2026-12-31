@@ -8,8 +8,17 @@ import { isObject } from '../../lib/guards';
  * `lookup` and `log`. Partials and decorators need code that registers them, so there are none.
  */
 
-/** What a template may take: the length in characters, and how deep and how often it goes. */
-export const LIMITS = { template: 100_000, output: 1_000_000, depth: 50, iterations: 10_000 };
+/**
+ * What a template may take, so that a wrong one does not stop the page: the length in characters, how
+ * deep it goes, how often it repeats, and how many parts it has in all.
+ */
+export const LIMITS = {
+  template: 100_000,
+  output: 1_000_000,
+  depth: 50,
+  iterations: 10_000,
+  work: 200_000,
+};
 
 export class TemplateError extends Error {
   override name = 'TemplateError';
@@ -37,7 +46,6 @@ interface Scope {
   readonly data: Data;
   /** The names after `as |name|`, the nearest first. */
   readonly names: readonly Readonly<Record<string, unknown>>[];
-  readonly depth: number;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = {
@@ -68,19 +76,17 @@ function isPath(node: unknown): node is PathNode {
   return isNode(node) && node.type === 'PathExpression';
 }
 
-/** A property that the value has itself, so nothing of a prototype. */
+/** A property that the value has itself, so nothing of a prototype, and no function. */
 function own(value: unknown, name: unknown): unknown {
-  if (value === null || value === undefined || name === '__proto__') {
+  const key = toText(name);
+  if (typeof value === 'string') {
+    return key === 'length' ? value.length : /^\d+$/.test(key) ? value[Number(key)] : undefined;
+  }
+  if (typeof value !== 'object' || value === null || key === '__proto__') {
     return undefined;
   }
-  const key = typeof name === 'number' ? name : toText(name);
-  // A text has its characters and its length
-  const properties: object = typeof value === 'object' ? value : { ...Object(value) };
-  return typeof value === 'string' && key === 'length'
-    ? value.length
-    : Object.hasOwn(properties, key)
-      ? Reflect.get(properties, key)
-      : undefined;
+  const found: unknown = Object.hasOwn(value, key) ? Reflect.get(value, key) : undefined;
+  return typeof found === 'function' ? undefined : found;
 }
 
 /** As Handlebars' helpers see it: 0 is not empty, and an array without items is. */
@@ -94,16 +100,47 @@ function toText(value: unknown): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
+/** Refuses deep nesting before the parser sees it, which takes very long for it. */
+function checkNesting(template: string): void {
+  // For each open block, the `else` blocks in it, which count as nested
+  const open: number[] = [];
+  let depth = 0;
+  for (let at = template.indexOf('{{'); at !== -1; at = template.indexOf('{{', at)) {
+    const isLong = template.startsWith('{{!--', at) || template.startsWith('{{~!--', at);
+    const end = template.indexOf(isLong ? '--}}' : '}}', at);
+    const tag = template.slice(at + 2, end === -1 ? undefined : end).replace(/^[{~]*\s*/, '');
+    at = end === -1 ? template.length : end + 2;
+    if (tag.startsWith('!')) {
+      continue;
+    }
+    if (/^(?:[#^]|else\s)\s*[^\s~]/.test(tag)) {
+      depth += 1;
+      if (tag.startsWith('else') && open.length > 0) {
+        open.push((open.pop() ?? 0) + 1);
+      } else {
+        open.push(1);
+      }
+    } else if (tag.startsWith('/')) {
+      depth -= open.pop() ?? 0;
+    }
+    let brackets = 0;
+    for (const character of tag) {
+      brackets += character === '(' ? 1 : character === ')' ? -1 : 0;
+      if (depth + brackets > LIMITS.depth) {
+        throw new TemplateError(`the template goes more than ${LIMITS.depth} levels deep`);
+      }
+    }
+  }
+}
+
 class Renderer {
+  #work = 0;
   #iterations = 0;
   #length = 0;
 
   program(program: unknown, scope: Scope): string {
     if (!isNode(program)) {
       return '';
-    }
-    if (scope.depth > LIMITS.depth) {
-      throw new TemplateError(`the template has more than ${LIMITS.depth} blocks in one another`);
     }
     return nodesIn(program['body'])
       .map((statement) => this.#statement(statement, scope))
@@ -118,7 +155,15 @@ class Renderer {
     return text;
   }
 
+  #step(): void {
+    this.#work += 1;
+    if (this.#work > LIMITS.work) {
+      throw new TemplateError(`the template has more than ${LIMITS.work} parts to fill`);
+    }
+  }
+
   #statement(node: AstNode, scope: Scope): string {
+    this.#step();
     switch (node.type) {
       case 'ContentStatement':
         return this.#count(toText(node['value']));
@@ -154,7 +199,7 @@ class Renderer {
     throw new TemplateError('the template calls something that has no name');
   }
 
-  #isHelper(path: PathNode, scope: Scope): boolean {
+  #isHelper(path: PathNode, scope: Scope, hasParams: boolean): boolean {
     const [name] = path.parts;
     return (
       path.parts.length === 1 &&
@@ -163,7 +208,7 @@ class Renderer {
       typeof name === 'string' &&
       HELPERS.has(name) &&
       !/^\.|^this\b/.test(String(path.original)) &&
-      !scope.names.some((names) => Object.hasOwn(names, name))
+      (hasParams || !scope.names.some((names) => Object.hasOwn(names, name)))
     );
   }
 
@@ -171,7 +216,7 @@ class Renderer {
   #call(node: AstNode, scope: Scope): unknown {
     const path = this.#pathOf(node);
     const args = nodesIn(node['params']).map((param) => this.#expression(param, scope));
-    if (this.#isHelper(path, scope)) {
+    if (this.#isHelper(path, scope, args.length > 0)) {
       if (path.parts[0] === 'lookup') {
         return args[0] ? own(args[0], args[1]) : args[0];
       }
@@ -187,6 +232,7 @@ class Renderer {
   }
 
   #expression(node: AstNode, scope: Scope): unknown {
+    this.#step();
     switch (node.type) {
       case 'PathExpression':
         return isPath(node) ? this.#path(node, scope) : undefined;
@@ -233,20 +279,19 @@ class Renderer {
     const path = this.#pathOf(node);
     const { program, inverse } = node;
     const params = nodesIn(node['params']);
-    const within = { ...scope, depth: scope.depth + 1 };
-    const otherwise = () => this.program(inverse, within);
-    if (!this.#isHelper(path, scope)) {
+    const otherwise = () => this.program(inverse, scope);
+    if (!this.#isHelper(path, scope, params.length > 0)) {
       const value = this.#call(node, scope);
       // {{#name}} is for true, an array or an object, as in Mustache
       if (value === true) {
-        return this.program(program, within);
+        return this.program(program, scope);
       }
       if (value === false || value === null || value === undefined) {
         return otherwise();
       }
       return Array.isArray(value)
-        ? this.#each(node, value, within)
-        : this.program(program, this.#enter(within, value));
+        ? this.#each(node, value, scope)
+        : this.program(program, this.#enter(scope, value, this.#names(node, [])));
     }
     const name = String(path.parts[0]);
     if (!BLOCK_HELPERS.has(name)) {
@@ -258,12 +303,12 @@ class Renderer {
     }
     const value = this.#expression(params[0], scope);
     if (name === 'each') {
-      return this.#each(node, value, within);
+      return this.#each(node, value, scope);
     }
     if (name === 'with') {
       return isEmpty(value)
         ? otherwise()
-        : this.program(program, this.#enter(within, value, {}, this.#names(node, [value])));
+        : this.program(program, this.#enter(scope, value, this.#names(node, [value])));
     }
     const includesZero = nodesIn(isNode(node['hash']) ? node['hash']['pairs'] : []).some(
       (pair) =>
@@ -272,7 +317,7 @@ class Renderer {
         this.#expression(pair['value'], scope),
     );
     const holds = includesZero ? !isEmpty(value) : Boolean(value) && !isEmpty(value);
-    return holds === (name === 'if') ? this.program(program, within) : otherwise();
+    return holds === (name === 'if') ? this.program(program, scope) : otherwise();
   }
 
   #each(node: AstNode, value: unknown, scope: Scope): string {
@@ -292,10 +337,15 @@ class Renderer {
           throw new TemplateError(`the template repeats more than ${LIMITS.iterations} times`);
         }
         const item = own(value, key);
-        const data = { key, index, first: index === 0, last: index === keys.length - 1 };
+        const data = {
+          key,
+          index: typeof key === 'number' ? key : index,
+          first: key === 0 || (typeof key === 'string' && index === 0),
+          last: index === keys.length - 1,
+        };
         return this.program(
           node['program'],
-          this.#enter(scope, item, data, this.#names(node, [item, key])),
+          this.#enter(scope, item, this.#names(node, [item, key]), data),
         );
       })
       .join('');
@@ -313,15 +363,18 @@ class Renderer {
   #enter(
     scope: Scope,
     context: unknown,
-    values: Readonly<Record<string, unknown>> = {},
-    names: Readonly<Record<string, unknown>> = {},
+    names: Readonly<Record<string, unknown>>,
+    values?: Readonly<Record<string, unknown>>,
   ): Scope {
     return {
       ...scope,
       context,
       // `../` skips a block with the same context, as Handlebars does
       outer: context === scope.context ? scope.outer : [scope.context, ...scope.outer],
-      data: { values: { ...scope.data.values, ...values }, parent: scope.data },
+      // Only `each` has variables of its own for `@../`
+      data: values
+        ? { values: { ...scope.data.values, ...values }, parent: scope.data }
+        : scope.data,
       names: Object.keys(names).length === 0 ? scope.names : [names, ...scope.names],
     };
   }
@@ -335,6 +388,7 @@ export function renderTemplate(
   if (template.length > LIMITS.template) {
     throw new TemplateError(`the template has more than ${LIMITS.template} characters`);
   }
+  checkNesting(template);
   let program: unknown;
   try {
     program = parse(template);
@@ -346,6 +400,5 @@ export function renderTemplate(
     outer: [],
     data: { values: { root: context }, parent: undefined },
     names: [],
-    depth: 0,
   });
 }
