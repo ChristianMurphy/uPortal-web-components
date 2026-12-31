@@ -1,5 +1,6 @@
 import * as handlebars from '@handlebars/parser';
 import { isObject } from '../../lib/guards';
+import { startWork } from '../../lib/patience';
 import { HtmlPosition, placeValue } from './html-position';
 
 /**
@@ -145,19 +146,17 @@ function checkNesting(template: string): void {
   }
 }
 
-/** Cleans the markup of a value in `{{{ }}}`. */
-export type CleanValue = (markup: string) => string;
+/** Cleans the markup of a value in `{{{ }}}`, which can be in a form of the template. */
+export type CleanValue = (markup: string, isInForm: boolean) => string;
 
-/** What a part costs besides itself, as `work`, and the milliseconds for cleaning all values. */
-const COSTS = { log: 500, clean: 25, time: 1000 };
+/** What a part costs besides itself, as `work`. */
+const COSTS = { log: 500, clean: 25 };
 
 class Renderer {
   readonly #clean: CleanValue | undefined;
   #work = 0;
   readonly #position = new HtmlPosition();
   readonly #cleaned = new Map<string, string>();
-  /** How long the cleaning took, in milliseconds. */
-  #cleaning = 0;
   #iterations = 0;
   #length = 0;
 
@@ -196,18 +195,19 @@ class Renderer {
   }
 
   #cleanOnce(markup: string, clean: CleanValue): string {
-    const known = this.#cleaned.get(markup);
+    const { isInForm } = this.#position;
+    const key = `${isInForm} ${markup}`;
+    const known = this.#cleaned.get(key);
     if (known !== undefined) {
       return known;
     }
     this.#step(COSTS.clean);
-    const start = performance.now();
-    const cleaned = clean(markup);
-    this.#cleaning += performance.now() - start;
-    if (this.#cleaning > COSTS.time) {
+    const isTooLong = startWork();
+    const cleaned = clean(markup, isInForm);
+    if (isTooLong()) {
       throw new TemplateError('the values of the template take too long to clean');
     }
-    this.#cleaned.set(markup, cleaned);
+    this.#cleaned.set(key, cleaned);
     return cleaned;
   }
 

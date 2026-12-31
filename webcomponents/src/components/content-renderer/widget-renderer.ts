@@ -152,7 +152,7 @@ export class WidgetRenderer extends LitElement {
       this.#made = renderTemplate(
         this.template,
         { $root: { tabContext: this.type }, content, config: this.#settings },
-        options.isRaw ? undefined : (markup) => cleanPart(markup, options),
+        options.isRaw ? undefined : (markup, isInForm) => cleanPart(markup, options, isInForm),
       );
     } catch (error) {
       console.error(error);

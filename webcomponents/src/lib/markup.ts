@@ -22,11 +22,12 @@ const SHEETS = 50;
 function clean(
   html: string | DocumentFragment,
   { isOwn, customElements }: MarkupOptions,
+  isInForm = false,
 ): DocumentFragment {
   const named = customElements.split(/\s+/);
   return cleanHtml(html, {
     profile: 'portlet',
-    fieldsOnly: !isOwn,
+    fieldsOnly: !isOwn || isInForm,
     keepsElement: (name) => isOwn && named.includes(name) && !RENDERERS.test(name),
   });
 }
@@ -35,15 +36,15 @@ function clean(
  * Cleans a part of the markup by itself. What it leaves open ends there, and so it cannot make the
  * markup after it a part of an address.
  */
-export function cleanPart(html: string, options: MarkupOptions): string {
+export function cleanPart(html: string, options: MarkupOptions, isInForm: boolean): string {
   const container = document.implementation.createHTMLDocument().createElement('div');
-  container.append(clean(html, options));
+  container.append(clean(html, options, isInForm));
   for (const field of container.querySelectorAll('[form]')) {
-    // It could join a form of the markup around it
-    field.removeAttribute('form');
+    // It could join a form of the markup around it. A field in a form can hide the method
+    Element.prototype.removeAttribute.call(field, 'form');
   }
   for (const form of container.querySelectorAll('form[id]')) {
-    // Fields of the markup around it could join this one. A field here can hide the method
+    // Fields of the markup around it could join this one.
     Element.prototype.removeAttribute.call(form, 'id');
   }
   return container.innerHTML;

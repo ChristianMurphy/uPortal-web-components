@@ -69,11 +69,13 @@ Markup of the page's own origin also keeps these, and markup of another origin d
 - The `<form>` tag. Without it the fields stay.
 - Style sheets, in a `<style>` or by the address of a `<link>` to the page's own origin. They apply to the
   portlet alone. Imports, fonts, images of other origins, `position: fixed`, values with an escape or a
-  comment, rules inside rules, and `@layer`, `@container` and `@scope` go. A rule for `:root`, `html` or `body`
-  matches nothing, so a portlet that sets its variables there needs them on an element of its own. Rules with
-  `:has()`, `&`, `::picker()` or `::backdrop`, and with a space or another combinator in `:is()`, `:where()` or
-  `:not()`, go. The first 50 sheets count, and one with more than 50 brackets in each
-  other does not.
+  comment, rules inside rules, and `@layer`, `@container` and `@scope` go. A rule for `:root`, `html` or
+  `body` matches nothing, so a portlet that sets its variables there needs them on an element of its own.
+  Rules with `:has()`, `&`, `::picker()` or `::backdrop`, and with a space or another combinator in `:is()`,
+  `:where()` or `:not()`, go. So do columns, a `filter` with a variable or many functions, and a `grid-` value
+  with a number above 999. Of a shorthand with a variable, a longhand after it for a part of it leaves only
+  that part: `margin: var(--a) auto; margin-bottom: 0` becomes `margin-bottom: 0`. Put the longhand in a rule
+  of its own. The first 50 sheets count, and one with more than 50 brackets in each other does not.
 - Custom elements that the page names in `custom-elements`, such as `custom-elements="content-carousel"`. Their
   attributes stay, but for event handlers, addresses of scripts or of another origin, and the attributes
   `messages`, `token-origins`, `content-origins`, `custom-elements` and `raw-markup`. Of any other element only
@@ -83,7 +85,8 @@ Markup of the page's own origin also keeps these, and markup of another origin d
 An element acts as the user and with what the portlet writes in its attributes. Name only elements that you would
 let every author of a portlet use.
 
-Whatever a portlet places where, it stays inside its box.
+Whatever a portlet places where, it stays inside its box. The portlets of a page share about a second for reading
+their markup, and one that takes longer shows a message. A style sheet can still make a page slow.
 
 `raw-markup` turns the cleaning off for a page that trusts the source. With it, `<script>` still does not run,
 but event handlers do. The styles of the page do not reach the content, and its style sheets do not reach the
@@ -96,16 +99,17 @@ A template has the syntax of Handlebars 4.7, with its helpers `if`, `unless`, `e
 are no partials, decorators or helpers of the site.
 
 The template gets `config`, `content` (the JSON of `url`, or an empty object) and `$root.tabContext` (the
-`type`). It sees only what the data itself has, and nothing for a function. Each `{{{value}}}` is
-cleaned by itself, unless `raw-markup` is set. It cannot open a tag that another part of the template closes, and
-style sheets in it go. In an attribute it stays the text of that attribute. A call of `log` counts as 500 parts,
-and cleaning a value as 25.
+`type`). It sees only what the data itself has, and nothing for a function. Each `{{{value}}}` is cleaned by
+itself, unless `raw-markup` is set. It cannot open a tag that another part of the template closes, and style
+sheets in it go. In an attribute it stays the text of that attribute, which needs quotes. In a form its own
+form tags go. A call of `log` counts as 500 parts, and cleaning a value as 25.
 
 A template can have 100,000 characters, make 300,000, repeat 5,000 times, fill 50,000 parts and go 50 levels
 deep.
 
-In a dashboard a layout or a layout document of another origin can have templates. These get no settings and no data of the user
-from anywhere else: not from the page's own origin, and not from another one in `token-origins`.
+In a dashboard a layout or a layout document of another origin can have templates. These get no settings and
+no data of the user from anywhere else: not from the page's own origin, and not from another one in
+`token-origins`.
 
 Below it are the links in `config.links`, each with `title`, `href` and `target`, and the text of
 `config.launchText`.

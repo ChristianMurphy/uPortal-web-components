@@ -286,7 +286,8 @@ describe('the styles and custom elements of a portlet', () => {
   it('keeps what a portlet places inside its box', async () => {
     const element = await mount('<style>b { position: absolute; top: -900px }</style><b>A</b>');
     const box = getComputedStyle(element.shadowRoot!.querySelector('.foreign-content')!);
-    expect(box.contain).toContain('paint');
+    // The name of layout, paint and style together
+    expect(box.contain).toBe('content');
   });
 
   it('applies a style sheet for its media, as soon as it is there', async () => {
@@ -385,6 +386,12 @@ describe('content-widget-renderer', () => {
     expect(content(element)).toBe(
       '<table><tbody><tr><td>1</td></tr></tbody></table>' +
         '<form action="/b"><input name="removeAttribute"></form><input name="c"><form id="a"></form>',
+    );
+    element.template = '<form action="/pay">{{{config.more}}}<input name="d"></form>';
+    element.config = { more: '<form form="a"><input name="removeAttribute"></form>' };
+    await element.updateComplete;
+    expect(content(element)).toBe(
+      '<form action="/pay"><input name="removeAttribute"><input name="d"></form>',
     );
   });
 

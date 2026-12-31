@@ -37,7 +37,7 @@ export function loadContent(
 export const contentStyles = css`
   .foreign-content {
     position: relative;
-    contain: layout paint;
+    contain: layout paint style;
     overflow: auto hidden;
     overflow-wrap: break-word;
   }

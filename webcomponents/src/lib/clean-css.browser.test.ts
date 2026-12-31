@@ -83,6 +83,18 @@ describe('cleanCss', () => {
     ['a { --b: URL( "https://other.example/a.png" ); color: red; }', '.box a { color: red; }'],
     ['a { --b: src("https://other.example/a.png"); }', '.box a { }'],
     ['a { --b: url(/a.png; }', '.box a { }'],
+    [
+      'a { columns: 2; column-count: 2; column-width: 9px; column-gap: 1px; }',
+      '.box a { column-gap: 1px; }',
+    ],
+    [`a { filter: ${'blur(1px) '.repeat(30)}; backdrop-filter: var(--b); }`, '.box a { }'],
+    ['a { filter: blur(1px); }', '.box a { filter: blur(1px); }'],
+    ['a { grid-template-columns: repeat(9000, 1px); }', '.box a { }'],
+    [
+      'a { grid-template-columns: repeat(12, 1fr) 0.33333px; }',
+      '.box a { grid-template-columns: repeat(12, 1fr) 0.33333px; }',
+    ],
+    [`a${':is(b, i)'.repeat(100)} { color: red; }`, ''],
     ['a { --b: url(/a.png', '.box a { }'],
     ['a { --b: "/a.png', '.box a { }'],
     ['a { --b: url("/a.png" 1px); }', '.box a { }'],
@@ -145,6 +157,7 @@ describe('cleanCss', () => {
     `b{--a:url(${' '.repeat(101)}")" )}${'a{'.repeat(5000)}`,
     `b{--a:url(\u00A0")}${'a{'.repeat(5000)}`,
     `b{--a:#url(")")}${'a{'.repeat(5000)}`,
+    `<!--url(a"){} ${'a{'.repeat(5000)}`,
     'a { --b: \u00D7url(/a.png); }',
   ])('refuses a sheet that goes too deep, or could: %.12s', (css) => {
     expect(() => cleaned(css)).toThrow('too many brackets');

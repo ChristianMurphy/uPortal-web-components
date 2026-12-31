@@ -203,7 +203,7 @@ function copyWanted(
 
   // A walker reads the tree itself, and no property that a field could hide
   const walker = page.createTreeWalker(parsed, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-  const copyChildren = (target: HTMLElement, depth: number): void => {
+  const copyChildren = (target: HTMLElement, depth: number, isInForm: boolean): void => {
     if (!walker.firstChild()) {
       return;
     }
@@ -219,17 +219,19 @@ function copyWanted(
         continue;
       }
       const isCustom = name.includes('-') && keepsElement(name);
-      if (depth < DEPTH && (isCustom || elements.includes(name))) {
+      // A form in a form is none, but only some ways to read markup know
+      const isNested = isInForm && name === 'form';
+      if (depth < DEPTH && !isNested && (isCustom || elements.includes(name))) {
         const copy = copyElement(node, name, isCustom);
         target.append(copy);
-        copyChildren(copy, depth + 1);
+        copyChildren(copy, depth + 1, isInForm || name === 'form');
       } else {
-        copyChildren(target, depth);
+        copyChildren(target, depth, isInForm);
       }
     } while (walker.nextSibling());
     walker.parentNode();
   };
-  copyChildren(container, 0);
+  copyChildren(container, 0, false);
   return { container, kept };
 }
 

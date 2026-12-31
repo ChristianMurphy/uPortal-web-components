@@ -177,6 +177,15 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     expect(cleaned('<br>'.repeat(150_000))).toHaveLength(600_000);
   });
 
+  it('leaves out a form in a form', () => {
+    useCleaner();
+    const html =
+      '<form action="/a"><input name="a"><div><form action="/b"><input name="b"></form></div>';
+    expect(cleaned(html)).toBe(
+      '<form action="/a"><input name="a"><div><input name="b"></div></form>',
+    );
+  });
+
   it('lifts what is very deep, with all of its text', () => {
     useCleaner();
     const nodes = cleanHtml(`${'<div>'.repeat(400)}Text`, PORTLET);

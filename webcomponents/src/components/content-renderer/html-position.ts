@@ -23,6 +23,13 @@ export class HtmlPosition {
   at: Position = 'text';
   /** The name of the tag, and then of the element whose content is text. */
   name = '';
+  /** Whether a form of the template is open. */
+  isInForm = false;
+  /** How many `<svg>` and `<math>` are open, where no element has only text. */
+  #drawings = 0;
+  /** In a tag, whether an attribute has a name but no value yet, and whether a `/` came last. */
+  #hasName = false;
+  #isClosed = false;
   /** The last characters, for the end of a comment or of an element with text. */
   #last = '';
 
@@ -33,7 +40,7 @@ export class HtmlPosition {
   }
 
   #next(character: string): void {
-    const isSpace = /\s/.test(character);
+    const isSpace = /[\t\n\f\r ]/.test(character);
     switch (this.at) {
       case 'text':
         if (character === '<') {
@@ -47,10 +54,15 @@ export class HtmlPosition {
       case 'tag':
         if (character === '>') {
           this.#endTag();
-        } else if (character === '=') {
+        } else if (character === '=' && this.#hasName) {
           this.at = 'value';
           this.#last = '';
+          this.#hasName = false;
+        } else if (!isSpace) {
+          // Also a `=` can start a name
+          this.#hasName = character !== '/';
         }
+        this.#isClosed = character === '/';
         break;
       case 'value':
         if (character === '>') {
@@ -72,15 +84,18 @@ export class HtmlPosition {
       case 'comment':
         this.#last = (this.#last + character).slice(-4);
         // `<!-->` and `<!--->` are whole comments, and one that does not start with `--` ends with `>`
-        if (character === '>' && (!this.name.startsWith('!--') || /--!?>$/.test(this.#last))) {
+        if (
+          character === '>' &&
+          (!this.name.startsWith('!--') || /^-?>$|--!?>$/.test(this.#last))
+        ) {
           this.at = 'text';
         }
         break;
       case 'raw':
         this.#last = (this.#last + character).slice(-(this.name.length + 3)).toLowerCase();
-        if (/[\s/>]$/.test(character) && this.#last.startsWith(`</${this.name}`)) {
-          this.name = '';
-          this.at = 'tag';
+        if ((isSpace || /[/>]/.test(character)) && this.#last.startsWith(`</${this.name}`)) {
+          this.name = `/${this.name}`;
+          this.#startAttributes(character);
           if (character === '>') {
             this.#endTag();
           }
@@ -102,20 +117,36 @@ export class HtmlPosition {
         this.at = 'text';
       } else if (this.name === '!--' || !'!--'.startsWith(this.name)) {
         this.at = 'comment';
-        this.#last = this.name.slice(1);
+        this.#last = '';
       }
     } else if (character === '>') {
       this.#endTag();
     } else if (isSpace || (character === '/' && this.name !== '')) {
-      this.at = 'tag';
+      this.#startAttributes(character);
     } else {
       this.name += character.toLowerCase();
     }
   }
 
+  #startAttributes(character: string): void {
+    this.at = 'tag';
+    this.#hasName = false;
+    this.#isClosed = character === '/';
+  }
+
   #endTag(): void {
-    this.at = TEXT_ELEMENTS.test(this.name) ? 'raw' : 'text';
+    const { name } = this;
+    const isClosed = this.at === 'tag' && this.#isClosed;
+    if (/^\/?form$/.test(name)) {
+      this.isInForm = name === 'form';
+    } else if (/^(?:svg|math)$/.test(name) && !isClosed) {
+      this.#drawings += 1;
+    } else if (/^\/(?:svg|math)$/.test(name)) {
+      this.#drawings = Math.max(0, this.#drawings - 1);
+    }
+    this.at = this.#drawings === 0 && TEXT_ELEMENTS.test(name) ? 'raw' : 'text';
     this.#last = '';
+    this.#isClosed = false;
   }
 }
 
@@ -141,7 +172,7 @@ export function placeValue(
       return value.replaceAll('>', '');
     case 'raw':
       return /^(?:textarea|title)$/.test(name)
-        ? value.replaceAll('<', '&lt;')
+        ? escape(value, /["'<>]/g)
         : value.replaceAll('<', '');
     case 'tag':
       // Whole attributes, such as `checked class="a"`

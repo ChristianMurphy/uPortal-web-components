@@ -141,12 +141,27 @@ function splitDeclarations(text: string): string[] {
   return [...parts, text.slice(start)];
 }
 
-/** Whether a property may have a value: nothing is placed over the window. */
+/** The longest selector of one element. A browser fails with a very long one. */
+const SELECTOR = 500;
+
+/**
+ * Whether a property may have a value: nothing is placed over the window, and nothing takes a browser
+ * very long, as columns in columns do.
+ */
 function keepsDeclaration(name: string, value: string): boolean {
   // Without `!important`
   const word = (value.split('!')[0] ?? '').trim();
   if (name === 'position') {
     return /^(?:static|relative|absolute|sticky)$/i.test(word);
+  }
+  if (/^(?:-\w+-)?(?:columns|column-count|column-width)$/.test(name)) {
+    return false;
+  }
+  if (/^(?:-\w+-)?(?:backdrop-)?filter$/.test(name)) {
+    return word.split('(').length <= 20 && !/var\(/i.test(word);
+  }
+  if (name.startsWith('grid')) {
+    return word.length <= 2000 && !/\d{4}/.test(word.replaceAll(/\.\d+/g, ''));
   }
   // `base-select` shows the options of a list in a layer over the page, with the styles of the author
   return !/^(?:-\w+-)?appearance$/.test(name) || (/^[a-z-]+$/i.test(word) && !/base/i.test(word));
@@ -223,7 +238,7 @@ const DEPTH = 50;
 function isShallow(css: string): boolean {
   const open: string[] = [];
   const tokens =
-    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
+    /<!--|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
   for (let found = tokens.exec(css); found; found = tokens.exec(css)) {
     const [token] = found;
     const isQuoted = /[ \t\n]*["']/y;
@@ -264,7 +279,10 @@ function cleanRule(rule: CSSRule, base: string, scope: string): boolean {
       nested?.deleteRule(index);
     }
     const before = rule.selectorText;
-    if (!keepsSelector(before)) {
+    if (
+      !keepsSelector(before) ||
+      splitSelectors(before).some((selector) => selector.length > SELECTOR)
+    ) {
       return false;
     }
     rule.selectorText = splitSelectors(before)

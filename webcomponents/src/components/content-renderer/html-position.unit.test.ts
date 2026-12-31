@@ -39,6 +39,19 @@ describe('HtmlPosition', () => {
     ['<!-- a --!>', 'text'],
     ['<!-->', 'text'],
     ['<!--->', 'text'],
+    ['<!---->', 'text'],
+    ['<!--!>', 'comment'],
+    ['<!---!>', 'comment'],
+    ['<p ="', 'tag'],
+    ['<p a ="', '"'],
+    ['<p a="b"="', 'tag'],
+    ['<p/="', 'tag'],
+    ['<p a=b\u00A0', 'value'],
+    ['<svg><title/><p a="', '"'],
+    ['<svg><title>a', 'text'],
+    ['<svg a="b"><style></svg><style>', 'raw'],
+    ['<svg/><title>', 'raw'],
+    ['<svg a=b/><title>', 'text'],
     ['<!doctype html', 'comment'],
     ['<!doctype html>', 'text'],
     ['<!>', 'text'],
@@ -58,6 +71,11 @@ describe('HtmlPosition', () => {
   });
 });
 
+it('knows whether a form is open', () => {
+  expect(after('<form a="b"><p>').isInForm).toBe(true);
+  expect(after('<form><p></form>').isInForm).toBe(false);
+});
+
 describe('placeValue', () => {
   const clean = () => '[clean]';
 
@@ -72,7 +90,7 @@ describe('placeValue', () => {
     ['<input ', 'title="a', 'title&#61;&#34;a'],
     ['<!-- ', 'a -->', 'a --'],
     ['<style>', 'a > b {}</style>', 'a > b {}/style>'],
-    ['<textarea>', '5 < 6', '5 &lt; 6'],
+    ['<textarea>', '5 < 6', '5 &#60; 6'],
   ])('keeps after %j the value %j', (before, value, expected) => {
     expect(placeValue(value, after(before), clean)).toBe(expected);
   });
