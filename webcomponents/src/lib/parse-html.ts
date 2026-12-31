@@ -25,6 +25,6 @@ export function parseHtml(html: string): DocumentFragment {
     }
   }
   page.close();
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- written above, and nothing ends it
+  // It is there: written above, and nothing ends it
   return page.querySelector('template')!.content;
 }
