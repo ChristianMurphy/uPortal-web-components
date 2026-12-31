@@ -76,6 +76,27 @@ describe('dashboard-content-grid', () => {
     });
   });
 
+  it.each([
+    [LAYOUT, '/doc.json', ''],
+    [LAYOUT, 'https://a.example/doc.json', 'https://a.example'],
+    ['https://a.example/layout.json', 'https://a.example/doc.json', 'https://a.example'],
+    ['https://a.example/layout.json', '/doc.json', 'null'],
+    ['https://a.example/layout.json', 'https://b.example/doc.json', 'null'],
+  ])('knows where a widget is from: %s with %s', async (layout, doc, origin) => {
+    server
+      .on('GET', layout, json(layoutOf({ One: [news] })))
+      .on('GET', doc, json({ layout: [{ fname: 'news', widgetTemplate: 'News' }] }));
+    const element = await mount(
+      `layout-api-url="${layout}" layout-doc-url="${doc}" use-layout-doc-data content-origins="https://a.example https://b.example"`,
+    );
+    await vi.waitFor(() => {
+      expect(inside(element, 'content-widget-renderer')[0]).toHaveProperty(
+        'templateOrigin',
+        origin,
+      );
+    });
+  });
+
   it('shows the portlets also without the layout documents', async () => {
     const element = await mount('use-layout-doc-data');
     await vi.waitFor(() => {

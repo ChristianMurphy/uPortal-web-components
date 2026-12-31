@@ -1,32 +1,35 @@
 import type { LitElement, ReactiveController } from 'lit';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
+import { fetchStyles } from './portal-api';
 
 export interface MarkupOptions {
   /** Shows it as it is. */
   readonly isRaw: boolean;
-  /** Whether it comes from the page's own origin. Then forms, custom elements and styles stay. */
+  /** Whether it comes from the page's own origin. Then forms, styles and named elements stay. */
   readonly isOwn: boolean;
-  /** Names of custom elements that stay before the page defines them, separated by spaces. */
+  /** Names of custom elements that the page lets the markup use, separated by spaces. */
   readonly customElements: string;
 }
 
-/** Another site could ask for a password with a form, or look like the portal. */
-async function loadSheet(found: FoundStyle, scope: string): Promise<CSSStyleSheet[]> {
-  if ('css' in found) {
-    return [cleanCss(found.css, document.baseURI, scope)];
-  }
+/** A portlet that shows portlets could show itself, and its templates could read what the user can. */
+const RENDERERS = /^(?:content-(?:portlet|widget)-renderer|dashboard-(?:carousel|content-grid))$/;
+
+async function loadSheet({
+  css,
+  href = '',
+  media,
+}: FoundStyle): Promise<CSSStyleSheet | undefined> {
   try {
-    const address = new URL(found.href, document.baseURI);
-    if (address.origin !== location.origin) {
-      return [];
+    const found = css === undefined ? await fetchStyles(href) : { css, base: document.baseURI };
+    const sheet = found && cleanCss(found.css, found.base, '.foreign-content');
+    if (sheet) {
+      sheet.media.mediaText = media;
     }
-    const response = await fetch(address.href, { credentials: 'same-origin' });
-    const isOwn = !response.url || new URL(response.url).origin === location.origin;
-    return response.ok && isOwn ? [cleanCss(await response.text(), address.href, scope)] : [];
+    return sheet;
   } catch (error) {
     console.error(error);
-    return [];
+    return undefined;
   }
 }
 
@@ -39,7 +42,8 @@ export class Markup implements ReactiveController {
   readonly #host: LitElement;
   #filled: Element | undefined;
   #shown = '';
-  #own: readonly CSSStyleSheet[] | undefined;
+  /** The style sheets of the markup, among those of the component and of elements in the markup. */
+  #sheets: readonly CSSStyleSheet[] = [];
 
   constructor(host: LitElement) {
     this.#host = host;
@@ -63,30 +67,40 @@ export class Markup implements ReactiveController {
     }
     this.#filled = element;
     this.#shown = shown;
-    this.#own ??= [...root.adoptedStyleSheets];
-    const own = this.#own;
-    root.adoptedStyleSheets = [...own];
+    this.#adopt(root, []);
     if (options.isRaw) {
       element.innerHTML = html;
       return;
     }
-    const listed = options.customElements.split(/\s+/);
+    const named = options.customElements.split(/\s+/);
     element.replaceChildren(
       cleanHtml(html, {
         profile: 'portlet',
         fieldsOnly: !options.isOwn,
-        keepsElement: (name) =>
-          options.isOwn && (customElements.get(name) !== undefined || listed.includes(name)),
+        keepsElement: (name) => options.isOwn && named.includes(name) && !RENDERERS.test(name),
       }),
     );
     if (options.isOwn) {
-      void Promise.all(stylesIn(html).map((found) => loadSheet(found, '.foreign-content'))).then(
-        (sheets) => {
+      // Each as soon as it is there, in the order of the markup
+      const found = stylesIn(html);
+      const sheets: (CSSStyleSheet | undefined)[] = found.map(() => undefined);
+      for (const [index, style] of found.entries()) {
+        void loadSheet(style).then((sheet) => {
+          sheets[index] = sheet;
           if (this.#shown === shown && this.#filled === element) {
-            root.adoptedStyleSheets = [...own, ...sheets.flat()];
+            this.#adopt(
+              root,
+              sheets.filter((known) => known !== undefined),
+            );
           }
-        },
-      );
+        });
+      }
     }
+  }
+
+  #adopt(root: ShadowRoot, sheets: readonly CSSStyleSheet[]): void {
+    const others = root.adoptedStyleSheets.filter((sheet) => !this.#sheets.includes(sheet));
+    this.#sheets = sheets;
+    root.adoptedStyleSheets = [...others, ...sheets];
   }
 }

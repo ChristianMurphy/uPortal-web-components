@@ -3,8 +3,10 @@ import { define } from '../../lib/define';
 import { isObject, listIn, textIn, type JsonObject } from '../../lib/guards';
 import { Markup } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
+import { parseUrl } from '../../lib/parse-url';
 import { data, defaults, restoreDefaults, text } from '../../lib/properties';
 import { safeUrl } from '../../lib/safe-url';
+import { mayReceiveToken } from '../../lib/token-origins';
 import { ResourceController } from '../../state/resource-controller';
 import {
   catalog,
@@ -12,6 +14,7 @@ import {
   loadContent,
   SOURCE_PROPERTIES,
   USER_INFO_URL,
+  type ContentRequest,
 } from './portlet-renderer';
 import { renderTemplate } from './template';
 
@@ -34,7 +37,7 @@ const PROPERTIES = {
   config: { attribute: 'config', fallback: {} },
   type: text('type'),
   url: text('url'),
-  isTemplateOwn: data(true),
+  templateOrigin: data(''),
   ...SOURCE_PROPERTIES,
 };
 
@@ -50,8 +53,8 @@ export class WidgetRenderer extends LitElement {
   declare config: string | object;
   declare type: string;
   declare url: string;
-  /** Whether the template comes from the page's own origin too; for scripts. */
-  declare isTemplateOwn: boolean;
+  /** The origin of the template when it is not that of the page; for scripts. */
+  declare templateOrigin: string;
   declare debug: boolean;
   declare tokenOrigins: string;
   declare contentOrigins: string;
@@ -117,6 +120,7 @@ export class WidgetRenderer extends LitElement {
         userInfoUrl: this.debug ? undefined : USER_INFO_URL,
         tokenOrigins: this.tokenOrigins,
         contentOrigins: this.contentOrigins,
+        templateOrigin: this.templateOrigin,
       });
     }
     this.#fill();
@@ -151,7 +155,7 @@ export class WidgetRenderer extends LitElement {
     super.updated(changed);
     this.#markup.show(this.#made ?? '', {
       isRaw: this.rawMarkup,
-      isOwn: this.isTemplateOwn && (!this.url || (this.#content.data?.isOwn ?? true)),
+      isOwn: this.templateOrigin === '' && (!this.url || (this.#content.data?.isOwn ?? true)),
       customElements: this.customElements,
     });
   }
@@ -197,8 +201,24 @@ export class WidgetRenderer extends LitElement {
   }
 }
 
-async function loadData(...request: Parameters<typeof loadContent>) {
-  const { text: body, isOwn } = await loadContent(...request);
+interface DataRequest extends ContentRequest {
+  readonly templateOrigin: string;
+}
+
+async function loadData({ templateOrigin, ...request }: DataRequest, signal: AbortSignal) {
+  // A template could send what the user may read elsewhere to its own site, in the address of an image
+  const check = (url: string) => {
+    if (
+      templateOrigin !== '' &&
+      parseUrl(url, document.baseURI)?.origin !== templateOrigin &&
+      mayReceiveToken(url, request.tokenOrigins)
+    ) {
+      throw new TypeError(`a template of ${templateOrigin} cannot have the user's data of ${url}`);
+    }
+  };
+  check(request.url);
+  const { text: body, isOwn, origin } = await loadContent(request, signal);
+  check(origin);
   const json: unknown = JSON.parse(body);
   return { json, isOwn };
 }

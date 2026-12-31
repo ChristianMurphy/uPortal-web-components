@@ -61,6 +61,9 @@ describe('renderTemplate', () => {
     [`${'{{#if config.yes}}'.repeat(51)}x${'{{/if}}'.repeat(51)}`, 'levels deep'],
     [`{{#if a}}${'{{else if a}}'.repeat(50)}{{/if}}`, 'levels deep'],
     [`{{lookup ${'(lookup a '.repeat(51)}`, 'levels deep'],
+    [`{{!-- a --~}}${'{{#if a}}'.repeat(51)}`, 'levels deep'],
+    [`{{lookup "}}" ${'(lookup a '.repeat(51)}`, 'levels deep'],
+    [`{{#if a}}\\{{/if}}`.repeat(51), 'levels deep'],
   ])('refuses %s', (template, reason) => {
     expect(() => renderTemplate(template, context)).toThrow(reason);
   });
@@ -70,6 +73,13 @@ describe('renderTemplate', () => {
     expect(renderTemplate(deep, context)).toBe('x');
     expect(renderTemplate(`${'{{!-- {{#if a}} (((( --}}'.repeat(60)}{{! ( }}x`, context)).toBe('x');
     expect(renderTemplate('{{#if config.yes}}x{{/if}}'.repeat(60), context)).toBe('x'.repeat(60));
+    // Nor does text that only looks like a tag
+    const shown = '\\{{#if a}} '.repeat(60);
+    expect(renderTemplate(shown, context)).toBe('{{#if a}} '.repeat(60));
+    const info = vi.spyOn(console, 'info').mockReturnValue();
+    renderTemplate(`{{log "${'('.repeat(60)}"}}`, context);
+    expect(info).toHaveBeenCalledWith('('.repeat(60));
+    info.mockRestore();
   });
 
   it('is fast with what the parser takes long for', () => {
@@ -102,6 +112,26 @@ describe('renderTemplate', () => {
     expect(() => renderTemplate(silent, { list })).toThrow('parts to fill');
     const long = `{{#each list}}${'{{../list}}'.repeat(5)}{{/each}}`;
     expect(() => renderTemplate(long, { list })).toThrow('makes more than');
+  });
+
+  it('counts every part of what it looks up and shows', () => {
+    const list = Array.from({ length: 100 }, () => 1);
+    for (const inner of [
+      `{{${'a.'.repeat(5000)}a}}`,
+      `{{#if a ${'b=1 '.repeat(5000)}}}{{/if}}`,
+      `{{#each ../list as |${'b '.repeat(5000)}|}}{{/each}}`,
+    ]) {
+      const template = `{{#each list}}${inner}{{/each}}`;
+      expect(() => renderTemplate(template, { list })).toThrow('parts to fill');
+    }
+    const empty = Array.from({ length: 50_000 }, () => []);
+    expect(() => renderTemplate('{{a}}'.repeat(5), { a: empty })).toThrow('parts to fill');
+    expect(renderTemplate('{{lookup a a}}'.repeat(1000), { a: empty })).toBe('');
+    let deep: unknown[] = [];
+    for (let level = 0; level < 60; level++) {
+      deep = [deep];
+    }
+    expect(() => renderTemplate('{{deep}}', { deep })).toThrow('levels deep');
   });
 });
 
@@ -238,14 +268,42 @@ describe('the styles and custom elements of a portlet', () => {
     expect(box.contain).toContain('paint');
   });
 
-  it('keeps custom elements that the page defines or names', async () => {
-    const html = `<content-widget-renderer template="Hello" raw-markup="true" onclick="void 0"
-      content-origins="https://a.example"></content-widget-renderer>
+  it('applies a style sheet for its media, as soon as it is there', async () => {
+    server.on('GET', '/slow.css', () => new Promise(() => {}));
+    server.on('GET', '/screen.css', text('i { color: rgb(4, 5, 6) }'));
+    const element = await mount(
+      `<link rel="stylesheet" href="/slow.css"><link rel="stylesheet" href="/screen.css">
+        <link rel="alternate stylesheet" href="/screen.css"><style media="print">b { color: rgb(1, 2, 3) }</style>
+        <b>A</b><i>B</i>`,
+    );
+    await vi.waitFor(() => {
+      expect(styleOf(element, 'i').color).toBe('rgb(4, 5, 6)');
+    });
+    expect(styleOf(element, 'b').color).not.toBe('rgb(1, 2, 3)');
+    expect(server.requestsTo('/screen.css')).toHaveLength(1);
+  });
+
+  it('leaves the style sheets of others in its root alone', async () => {
+    const element = await mount('<style>b { color: red }</style><b>A</b>');
+    const root = element.shadowRoot!;
+    const other = new CSSStyleSheet();
+    root.adoptedStyleSheets.push(other);
+    const count = root.adoptedStyleSheets.length;
+    server.on('GET', '/plain.html', text('<b>Plain</b>'));
+    element.portletHtmlUrl = '/plain.html';
+    await vi.waitFor(() => {
+      expect(content(element)).toContain('Plain');
+    });
+    expect(root.adoptedStyleSheets).toContain(other);
+    expect(root.adoptedStyleSheets).toHaveLength(count - 1);
+  });
+
+  it('keeps custom elements that the page names, but none that shows other content', async () => {
+    customElements.define('x-other', class extends HTMLElement {});
+    const html = `<content-widget-renderer template="Hello"></content-widget-renderer>
       <x-listed data-a="b" href="javascript:void 0"><b>In</b></x-listed><x-other><i>Text</i></x-other>`;
-    const element = await mount(html, 'custom-elements="x-listed x-more"');
-    const widget = element.shadowRoot!.querySelector('content-widget-renderer')!;
-    expect(widget.getAttributeNames()).toEqual(['template']);
-    expect(content(widget)).toBe('Hello');
+    const element = await mount(html, 'custom-elements="x-listed content-widget-renderer"');
+    expect(element.shadowRoot!.querySelector('content-widget-renderer')).toBeNull();
     const listed = element.shadowRoot!.querySelector('x-listed')!;
     expect(listed.outerHTML).toBe('<x-listed data-a="b"><b>In</b></x-listed>');
     expect(element.shadowRoot!.querySelector('x-other')).toBeNull();
@@ -321,8 +379,33 @@ describe('content-widget-renderer', () => {
     await element.updateComplete;
     expect(content(element)).toBe('home<form></form>');
     element.type = 'work';
-    element.isTemplateOwn = false;
+    element.templateOrigin = 'https://content.example.edu';
     await element.updateComplete;
     expect(content(element)).toBe('work');
   });
+
+  it.each([
+    ['https://content.example.edu', '/a.json', undefined],
+    ['https://content.example.edu', 'https://api.example.edu/a.json', undefined],
+    ['https://content.example.edu', 'https://content.example.edu/a.json', 'Hello Public'],
+    ['https://api.example.edu', 'https://api.example.edu/a.json', 'Hello Public'],
+    ['null', 'https://api.example.edu/a.json', undefined],
+  ])(
+    "gives a template of %s the user's data of its own site only: %s",
+    async (origin, url, expected) => {
+      server.on('GET', url, json({ name: 'Public' }));
+      const element = await mount(
+        'content-origins="https://content.example.edu https://api.example.edu" token-origins="https://api.example.edu"',
+      );
+      element.templateOrigin = origin;
+      element.template = 'Hello {{content.name}}';
+      element.url = url;
+      await vi.waitFor(() => {
+        expect(expected === undefined ? alertOf(element) : content(element)).toContain(
+          expected ?? 'could not be loaded',
+        );
+      });
+      expect(server.requestsTo(url)).toHaveLength(expected === undefined ? 0 : 1);
+    },
+  );
 });

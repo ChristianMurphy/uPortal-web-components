@@ -139,6 +139,8 @@ export interface Content {
   readonly text: string;
   /** Whether it came from the page's own origin, also after a redirect. */
   readonly isOwn: boolean;
+  /** Where it came from in the end. */
+  readonly origin: string;
 }
 
 /** Content to show on the page, from its own origin or one that `contentOrigins` allows. */
@@ -147,7 +149,21 @@ export async function fetchContent({
   ...request
 }: UserRequest): Promise<Content> {
   const response = await sendAsUser({ ...request, contentOrigins }, 'application/jwt');
-  return { text: await response.text(), isOwn: mayShowContent(response.url || request.url) };
+  const { href, origin } = new URL(response.url || request.url, document.baseURI);
+  return { text: await response.text(), isOwn: mayShowContent(href), origin };
+}
+
+/** A style sheet of the page's own origin, with where it is; undefined for one of another. */
+export async function fetchStyles(
+  href: string,
+): Promise<{ readonly css: string; readonly base: string } | undefined> {
+  const address = new URL(href, document.baseURI).href;
+  if (!mayShowContent(address)) {
+    return undefined;
+  }
+  const response = await send(address, { credentials: 'same-origin' });
+  const base = response.url || address;
+  return mayShowContent(base) ? { css: await response.text(), base } : undefined;
 }
 
 /** The text answer to a request sent as the user. */

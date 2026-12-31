@@ -1,4 +1,4 @@
-import { parse } from '@handlebars/parser';
+import * as handlebars from '@handlebars/parser';
 import { isObject } from '../../lib/guards';
 
 /**
@@ -78,7 +78,10 @@ function isPath(node: unknown): node is PathNode {
 
 /** A property that the value has itself, so nothing of a prototype, and no function. */
 function own(value: unknown, name: unknown): unknown {
-  const key = toText(name);
+  if (typeof name !== 'string' && typeof name !== 'number' && typeof name !== 'boolean') {
+    return undefined;
+  }
+  const key = String(name);
   if (typeof value === 'string') {
     return key === 'length' ? value.length : /^\d+$/.test(key) ? value[Number(key)] : undefined;
   }
@@ -94,41 +97,49 @@ function isEmpty(value: unknown): boolean {
   return (!value && value !== 0) || (Array.isArray(value) && value.length === 0);
 }
 
-/** What JavaScript makes of a value in a text. */
-function toText(value: unknown): string {
-  // oxlint-disable-next-line typescript/no-base-to-string -- "[object Object]", as Handlebars has it
-  return value === null || value === undefined ? '' : String(value);
+/** The part of Handlebars' lexer used here, which its types leave out. */
+interface Lexer {
+  setInput(input: string, options: object): void;
+  /** The number of the next token; the last one is EOF. */
+  lex(): number;
 }
 
-/** Refuses deep nesting before the parser sees it, which takes very long for it. */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- exported, but not in the types
+const { parser } = handlebars as unknown as {
+  parser: { lexer: Lexer; terminals_: Readonly<Record<number, string>> };
+};
+
+/**
+ * Refuses deep nesting before the parser sees it, which takes very long for it. The lexer reads the
+ * template as the parser will, so nothing in a comment or a text counts, and nothing else is missed.
+ */
 function checkNesting(template: string): void {
-  // For each open block, the `else` blocks in it, which count as nested
+  const { lexer, terminals_: names } = parser;
+  // For each open block, the levels it adds: one, and one for each `else if` in it
   const open: number[] = [];
   let depth = 0;
-  for (let at = template.indexOf('{{'); at !== -1; at = template.indexOf('{{', at)) {
-    const isLong = template.startsWith('{{!--', at) || template.startsWith('{{~!--', at);
-    const end = template.indexOf(isLong ? '--}}' : '}}', at);
-    const tag = template.slice(at + 2, end === -1 ? undefined : end).replace(/^[{~]*\s*/, '');
-    at = end === -1 ? template.length : end + 2;
-    if (tag.startsWith('!')) {
-      continue;
-    }
-    if (/^(?:[#^]|else\s)\s*[^\s~]/.test(tag)) {
+  // As `parse` does without options
+  lexer.setInput(template, { syntax: { square: 'string', hash: undefined } });
+  for (
+    let token = names[lexer.lex()];
+    token !== undefined && token !== 'EOF';
+    token = names[lexer.lex()]
+  ) {
+    if (/^OPEN_(?:BLOCK|INVERSE|RAW_BLOCK|PARTIAL_BLOCK)$/.test(token)) {
+      open.push(1);
       depth += 1;
-      if (tag.startsWith('else') && open.length > 0) {
-        open.push((open.pop() ?? 0) + 1);
-      } else {
-        open.push(1);
-      }
-    } else if (tag.startsWith('/')) {
+    } else if (token === 'OPEN_INVERSE_CHAIN') {
+      open.push((open.pop() ?? 0) + 1);
+      depth += 1;
+    } else if (token === 'OPEN_ENDBLOCK' || token === 'END_RAW_BLOCK') {
       depth -= open.pop() ?? 0;
+    } else if (token === 'OPEN_SEXPR' || token === 'OPEN_ARRAY') {
+      depth += 1;
+    } else if (token === 'CLOSE_SEXPR' || token === 'CLOSE_ARRAY') {
+      depth -= 1;
     }
-    let brackets = 0;
-    for (const character of tag) {
-      brackets += character === '(' ? 1 : character === ')' ? -1 : 0;
-      if (depth + brackets > LIMITS.depth) {
-        throw new TemplateError(`the template goes more than ${LIMITS.depth} levels deep`);
-      }
+    if (depth > LIMITS.depth) {
+      throw new TemplateError(`the template goes more than ${LIMITS.depth} levels deep`);
     }
   }
 }
@@ -155,22 +166,47 @@ class Renderer {
     return text;
   }
 
-  #step(): void {
+  /** Counts one part; true, so that it can be in a condition. */
+  #step(): true {
     this.#work += 1;
     if (this.#work > LIMITS.work) {
       throw new TemplateError(`the template has more than ${LIMITS.work} parts to fill`);
     }
+    return true;
+  }
+
+  /** What JavaScript makes of a value in a text. */
+  #text(value: unknown, depth = 0): string {
+    this.#step();
+    if (value === null || value === undefined) {
+      return '';
+    }
+    if (!Array.isArray(value)) {
+      // oxlint-disable-next-line typescript/no-base-to-string -- the data is JSON, and this is what Handlebars shows
+      return typeof value === 'object' ? '[object Object]' : String(value);
+    }
+    if (depth > LIMITS.depth) {
+      throw new TemplateError(`a list goes more than ${LIMITS.depth} levels deep`);
+    }
+    return this.#limit(Array.from(value, (item) => this.#text(item, depth + 1)).join(','));
+  }
+
+  #limit(text: string): string {
+    if (text.length > LIMITS.output) {
+      throw new TemplateError(`the template makes more than ${LIMITS.output} characters`);
+    }
+    return text;
   }
 
   #statement(node: AstNode, scope: Scope): string {
     this.#step();
     switch (node.type) {
       case 'ContentStatement':
-        return this.#count(toText(node['value']));
+        return this.#count(this.#text(node['value']));
       case 'CommentStatement':
         return '';
       case 'MustacheStatement': {
-        const text = toText(this.#call(node, scope));
+        const text = this.#text(this.#call(node, scope));
         return this.#count(node['escaped'] === false ? text : escapeHtml(text));
       }
       case 'BlockStatement':
@@ -270,6 +306,7 @@ class Renderer {
       value = first === undefined ? context : own(context, first);
     }
     for (const part of rest) {
+      this.#step();
       value = own(value, part);
     }
     return value;
@@ -296,7 +333,7 @@ class Renderer {
     const name = String(path.parts[0]);
     if (!BLOCK_HELPERS.has(name)) {
       const result = this.#call(node, scope);
-      return this.#count(toText(result));
+      return this.#count(this.#text(result));
     }
     if (params.length !== 1 || params[0] === undefined) {
       throw new TemplateError(`#${name} takes one value`);
@@ -312,6 +349,7 @@ class Renderer {
     }
     const includesZero = nodesIn(isNode(node['hash']) ? node['hash']['pairs'] : []).some(
       (pair) =>
+        this.#step() &&
         pair['key'] === 'includeZero' &&
         isNode(pair['value']) &&
         this.#expression(pair['value'], scope),
@@ -356,7 +394,10 @@ class Renderer {
     const { program } = node;
     const names: unknown = isNode(program) ? program['blockParams'] : undefined;
     return Object.fromEntries(
-      (Array.isArray(names) ? names : []).map((name, index) => [String(name), values[index]]),
+      (Array.isArray(names) ? names : []).map((name, index) => {
+        this.#step();
+        return [String(name), values[index]];
+      }),
     );
   }
 
@@ -388,11 +429,14 @@ export function renderTemplate(
   if (template.length > LIMITS.template) {
     throw new TemplateError(`the template has more than ${LIMITS.template} characters`);
   }
-  checkNesting(template);
   let program: unknown;
   try {
-    program = parse(template);
+    checkNesting(template);
+    program = handlebars.parse(template);
   } catch (error) {
+    if (error instanceof TemplateError) {
+      throw error;
+    }
     throw new TemplateError(`the template is not one of Handlebars: ${String(error)}`);
   }
   return new Renderer().program(program, {

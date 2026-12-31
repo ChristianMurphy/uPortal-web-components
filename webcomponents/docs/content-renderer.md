@@ -29,6 +29,7 @@ One file, `content.js`, defines two elements that show content from elsewhere:
 | `url`              | none    | Widget renderer: the address of JSON for the template, `content`                |
 | `content-origins`  | none    | Other origins that may give the content                                         |
 | `token-origins`    | none    | Other origins that may have the user's ID token                                 |
+| `custom-elements`  | none    | Names of custom elements that stay in the markup, separated by spaces           |
 | `raw-markup`       | `false` | Shows the markup as it is, without cleaning it                                  |
 | `debug`            | `false` | Sends no ID token                                                               |
 
@@ -65,11 +66,17 @@ Markup of the page's own origin also keeps these, and markup of another origin d
 
 - The `<form>` tag. Without it the fields stay.
 - Style sheets, in a `<style>` or by the address of a `<link>` to the page's own origin. They apply to the
-  portlet alone. Imports, fonts, images of other origins and `position: fixed` go.
-- Custom elements that the page has defined, or that it names in `custom-elements`. Their attributes stay, but
-  for event handlers, addresses of scripts, and the attributes `token-origins`, `content-origins`,
-  `custom-elements` and `raw-markup`. Of any other element only the tag goes, and what is in it stays. A
-  portlet cannot define its element here, because its scripts do not run.
+  portlet alone. Imports, fonts, images of other origins, `position: fixed`, values with an escape or a
+  comment, rules inside rules, and `@layer`, `@container` and `@scope` go. A rule for `:root`, `html` or `body`
+  matches nothing, so a portlet that sets its variables there needs them on an element of its own.
+- Custom elements that the page names in `custom-elements`, such as `custom-elements="content-carousel"`. Their
+  attributes stay, but for event handlers, addresses of scripts or of another origin, and the attributes
+  `messages`, `token-origins`, `content-origins`, `custom-elements` and `raw-markup`. Of any other element only
+  the tag goes, and what is in it stays. The content renderers and the dashboards never stay. A portlet cannot
+  define its element here, because its scripts do not run.
+
+An element acts as the user and with what the portlet writes in its attributes. Name only elements that you would
+let every author of a portlet use.
 
 Whatever a portlet places where, it stays inside its box.
 
@@ -88,6 +95,9 @@ The template gets `config`, `content` (the JSON of `url`, or an empty object) an
 
 A template can have 100,000 characters, make 1,000,000, repeat 10,000 times, fill 200,000 parts and go 50 levels
 deep.
+
+In a dashboard a layout or a layout document of another origin can have templates. These get no data of the user
+from anywhere else: not from the page's own origin, and not from another one in `token-origins`.
 
 Below it are the links in `config.links`, each with `title`, `href` and `target`, and the text of
 `config.launchText`.

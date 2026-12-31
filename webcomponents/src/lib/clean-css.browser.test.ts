@@ -41,6 +41,30 @@ describe('cleanCss', () => {
     ['a { background-image: image-set("https://other.example/a.png" 1x); }', '.box a { }'],
     ['a { --b: url(https://other.example/a.png); }', '.box a { }'],
     ['a { --b: u\\72l(https://other.example/a.png); }', '.box a { }'],
+    [`a { --b: 'url("data:image/x,' url(https://other.example/a.png) '")'; }`, '.box a { }'],
+    [`a { --b: "'" url(https://other.example/a.png) "'"; }`, '.box a { }'],
+    ['a { --b: "https://other.example/a.png"; }', '.box a { --b: "https://other.example/a.png"; }'],
+    ['a { --b: URL( "https://other.example/a.png" ); color: red; }', '.box a { color: red; }'],
+    ['a { --b: src("https://other.example/a.png"); }', '.box a { }'],
+    ['a { --b: url(/a.png; }', '.box a { }'],
+    ['a { --b: url(/a.png', '.box a { }'],
+    ['a { --b: "/a.png', '.box a { }'],
+    ['a { --b: url("/a.png" 1px); }', '.box a { }'],
+    ['a { color: red; --b: 1px /* c */ 2px; }', '.box a { color: red; }'],
+    ['@keyframes b { }', '@keyframes b { }'],
+    ['@page { margin: 1px; }', ''],
+    [`a { --b: url('https://other.example/a.png'); }`, '.box a { }'],
+    [`a { --b: image-set('/a.png' 1x); color: red; }`, '.box a { color: red; }'],
+    ['a { color: red; & b { width: 1px; } }', '.box a { color: red; }'],
+    ['i { :host:has(&) { display: none; } }', '.box i { }'],
+    ['i { @media all { :not(&) { display: none; } } }', '.box i { }'],
+    ['@media all { i { :not(&) { display: none; } } }', '@media all { .box i { } }'],
+    ['@layer b { a { color: red; } }', ''],
+    ['@container (width > 1px) { a { color: red; } }', ''],
+    [
+      '@namespace b url("http://www.w3.org/2000/svg"); @layer c; a { color: red; }',
+      '@namespace b url("http://www.w3.org/2000/svg"); .box a { color: red; }',
+    ],
     [
       '@keyframes b { 0% { background-image: url("https://other.example/a"); } }',
       '@keyframes b { 0% { } }',
@@ -61,10 +85,16 @@ describe('cleanCss', () => {
       `url("${location.origin}/news/img/a.png")`,
     );
     expect(cleaned(`a { background-image: url("${data}"); }`)).toContain(data);
+    expect(cleaned(`a { --b: url( '${image}' ) 'x' calc(1px); }`)).toBe(
+      `.box a { --b: url("${location.origin}/news/img/a.png") 'x' calc(1px); }`,
+    );
   });
 
-  it('cleans the rules inside a rule', () => {
-    const css = 'a { & b { position: fixed; color: red; } }';
-    expect(cleaned(css)).toBe('.box a { & b { color: red; } }');
+  it('is fast with long values', () => {
+    const start = performance.now();
+    for (const part of [' ', "'", 'url(', '(', 'a', 'a(', '\u00a0']) {
+      cleaned(`b { --a: "url(${part.repeat(50_000)}"; --b: url(${part.repeat(50_000)}) }`);
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

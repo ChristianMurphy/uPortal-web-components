@@ -23,9 +23,11 @@ const PROPERTIES = { portletHtmlUrl: text('portlet-html-url'), ...SOURCE_PROPERT
 
 export const catalog = new Catalog(STATUS_TEXTS);
 
+export type ContentRequest = Omit<Parameters<typeof fetchContent>[0], 'signal' | 'method'>;
+
 /** Loads content by the rules of {@link SOURCE_PROPERTIES}. */
 export function loadContent(
-  request: Omit<Parameters<typeof fetchContent>[0], 'signal' | 'method'>,
+  request: ContentRequest,
   signal: AbortSignal,
 ): ReturnType<typeof fetchContent> {
   return fetchContent({ ...request, signal });

@@ -135,7 +135,7 @@ export abstract class DashboardElement extends LitElement {
           .config=${widget.config}
           .url=${widget.url}
           .type=${widget.type}
-          .isTemplateOwn=${widget.isOwn}
+          .templateOrigin=${widget.origin}
           .debug=${this.debug}
           .tokenOrigins=${this.tokenOrigins}
           .contentOrigins=${this.contentOrigins}

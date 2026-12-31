@@ -116,6 +116,42 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     expect(cleaned(html, { ...PORTLET, fieldsOnly: true })).toBe('Name <input name="a">');
   });
 
+  it('keeps the elements that are asked for, with addresses of the page only', () => {
+    useCleaner();
+    const options = { ...PORTLET, keepsElement: (name: string) => name === 'x-listed' };
+    const other = `<x-listed messages="[]" api-url="https://other.example/a" b="//other.example"
+      c="\\\\other.example" d=" https:other.example" token-origins="a" onclick="void 0"></x-listed>`;
+    expect(cleaned(other, options)).toBe('<x-listed></x-listed>');
+    const own = `<x-listed api-url="/a" b="${location.origin}/b" c="Read: this" d="data:image/gif,a"></x-listed>`;
+    expect(cleaned(own, options)).toBe(own);
+  });
+
+  it('gives plain elements, also when the markup asks for a special one', () => {
+    useCleaner();
+    const name = `x-button-${cleaner === 'DOMPurify' ? 'a' : 'b'}`;
+    class Special extends HTMLButtonElement {}
+    customElements.define(name, Special, { extends: 'button' });
+    const container = document.createElement('div');
+    container.append(
+      document.importNode(
+        cleanHtml(`<button is="${name}" class="a"><b>Go</b></button>`, PORTLET),
+        true,
+      ),
+    );
+    expect(container.innerHTML).toBe('<button class="a"><b>Go</b></button>');
+    expect(container.firstChild).not.toBeInstanceOf(Special);
+    const form = '<form is="x-form" action="/a"><input name="localName"></form>Text';
+    expect(cleaned(form)).toMatch(/Text$/);
+  });
+
+  it('is fast with many elements and names', () => {
+    useCleaner();
+    const html = Array.from({ length: 5000 }, (_, index) => `<x-a a${index}></x-a>`).join('');
+    const start = performance.now();
+    cleaned(html, { ...PORTLET, keepsElement: () => true });
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('gives nodes that are not part of the page yet, so no image loads', () => {
     useCleaner();
     expect(cleanHtml('<img src="/a.png">', PORTLET).ownerDocument).not.toBe(document);

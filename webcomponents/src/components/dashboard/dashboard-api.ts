@@ -13,8 +13,8 @@ export interface Card {
         readonly config: unknown;
         readonly url: string;
         readonly type: string;
-        /** Whether it is from the page's own origin. */
-        readonly isOwn: boolean;
+        /** The origin it is from, empty for that of the page. */
+        readonly origin: string;
       }
     | undefined;
 }
@@ -35,7 +35,7 @@ export interface DashboardRequest {
   readonly contentOrigins: string;
 }
 
-function readCard(portlet: JsonObject, isOwn: boolean): Card {
+function readCard(portlet: JsonObject, origin: string): Card {
   const template = textIn(portlet['widgetTemplate']);
   const parameters = isObject(portlet['parameters']) ? portlet['parameters'] : {};
   return {
@@ -52,7 +52,7 @@ function readCard(portlet: JsonObject, isOwn: boolean): Card {
             // Version 1 read one of them in the carousel and the other in the grid
             url: textIn(portlet['widgetURL']) ?? textIn(portlet['widgetUrl']) ?? '',
             type: textIn(portlet['widgetType']) ?? '',
-            isOwn,
+            origin,
           },
   };
 }
@@ -64,9 +64,9 @@ export async function loadDashboard(
 ): Promise<Folder[]> {
   const ask = async (url: string) => {
     const userInfoUrl = debug ? undefined : USER_INFO_URL;
-    const { text, isOwn } = await loadContent({ url, userInfoUrl, ...origins }, signal);
+    const { text, isOwn, origin } = await loadContent({ url, userInfoUrl, ...origins }, signal);
     const body: unknown = JSON.parse(text);
-    return { layout: isObject(body) ? body['layout'] : undefined, isOwn };
+    return { layout: isObject(body) ? body['layout'] : undefined, origin: isOwn ? '' : origin };
   };
   const [layoutAnswer, documentAnswer] = await Promise.all([
     ask(layoutUrl),
@@ -79,7 +79,6 @@ export async function loadDashboard(
         }),
   ]);
   const { layout } = layoutAnswer;
-  const isOwn = layoutAnswer.isOwn && (documentAnswer?.isOwn ?? true);
   const region = listIn(isObject(layout) ? layout['regions'] : undefined)
     .filter(isObject)
     .find(({ name }) => name === regionName);
@@ -90,8 +89,16 @@ export async function loadDashboard(
       name: textIn(folder['name']) ?? '',
       cards: listIn(folder['content'])
         .filter(isObject)
-        .map((portlet) =>
-          readCard({ ...portlet, ...known.find(({ fname }) => fname === portlet['fname']) }, isOwn),
-        ),
+        .map((portlet) => {
+          const more = known.find(({ fname }) => fname === portlet['fname']);
+          // What two other sites say together is of neither
+          const origin =
+            more === undefined || documentAnswer?.origin === layoutAnswer.origin
+              ? layoutAnswer.origin
+              : layoutAnswer.origin === ''
+                ? (documentAnswer?.origin ?? '')
+                : 'null';
+          return readCard({ ...portlet, ...more }, origin);
+        }),
     }));
 }

@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { parseUrl } from './parse-url';
 import { safeAction, safeImage, safeUrl } from './safe-url';
 
 const words = (...lines: string[]): string[] => lines.flatMap((line) => line.split(' '));
@@ -112,22 +113,31 @@ function hasSanitizer(element: HTMLElement): element is SanitizingElement {
 }
 
 /**
- * Attributes with which our own components send the ID token elsewhere or show markup that is not
- * cleaned. That is for the page to decide, and not for the markup.
+ * Attributes with which our own components send the ID token elsewhere, show markup that is not
+ * cleaned or change the texts of the page. That is for the page to decide, and not for the markup.
  */
-const PAGE_ATTRIBUTES = /^(?:token-origins|content-origins|raw-markup|custom-elements)$/i;
+const PAGE_ATTRIBUTES = /^(?:token-origins|content-origins|raw-markup|custom-elements|messages)$/i;
 
-/** Whether an attribute of a custom element can stay: no event handler, and no script as address. */
+/**
+ * Whether an attribute of a custom element can stay: no event handler, and no address of a script or
+ * of another origin, where the element could send something.
+ */
 function keepsAttribute({ name, value }: Attr): boolean {
-  const start = value.replaceAll(/[\s\p{Cc}]/gu, '').toLowerCase();
+  const start = value.replaceAll(/[\s\p{Cc}]/gu, '');
+  const address = /^(?:[a-z][a-z\d+.-]*:|[\\/]{2})/i.test(start)
+    ? parseUrl(start, document.baseURI)
+    : undefined;
   return (
     !/^on/i.test(name) &&
     !PAGE_ATTRIBUTES.test(name) &&
-    !/^(?:javascript|vbscript|blob|file|filesystem):|^data:(?!image\/)/.test(start)
+    !/^(?:javascript|vbscript|blob|file|filesystem|wss?|ftp):|^data:(?!image\/)/i.test(start) &&
+    (address === undefined ||
+      !/^https?:$/.test(address.protocol) ||
+      address.origin === location.origin)
   );
 }
 
-// A field of a form can hide the methods of the form
+// A field of a form can hide the methods and properties of the form
 const read = (element: Element, name: string): string | null =>
   Element.prototype.getAttribute.call(element, name);
 const write = (element: Element, name: string, value: string | undefined): void => {
@@ -137,11 +147,32 @@ const write = (element: Element, name: string, value: string | undefined): void 
     Element.prototype.setAttribute.call(element, name, value);
   }
 };
+const nameOf = (element: Element): string =>
+  element instanceof HTMLFormElement ? 'form' : element.localName;
+
+/**
+ * Makes an element with the attribute `is` anew without it: it is another element than its name says,
+ * and stays that when only the attribute goes.
+ */
+function makePlain(element: Element): void {
+  const plain = element.ownerDocument.createElement(nameOf(element));
+  for (const name of Element.prototype.getAttributeNames.call(element)) {
+    const attribute = Element.prototype.getAttributeNode.call(element, name);
+    if (attribute && name !== 'is') {
+      // Not `setAttribute`, which refuses some names that a parser takes
+      plain.setAttributeNode(element.ownerDocument.importNode(attribute));
+    }
+  }
+  const range = element.ownerDocument.createRange();
+  range.selectNodeContents(element);
+  plain.append(range.extractContents());
+  Element.prototype.replaceWith.call(element, plain);
+}
 
 interface Parsed {
   readonly container: HTMLElement;
   /** The custom elements to keep, with the names of their attributes. */
-  readonly kept: ReadonlyMap<string, string[]>;
+  readonly kept: ReadonlyMap<string, ReadonlySet<string>>;
   /** The elements that are not allowed, but whose content is wanted. */
   readonly unwrapped: readonly string[];
 }
@@ -154,22 +185,23 @@ function readElements(
 ): Parsed {
   const container = document.implementation.createHTMLDocument().createElement('div');
   container.innerHTML = html;
-  const kept = new Map<string, string[]>();
+  const kept = new Map<string, Set<string>>();
   const unwrapped = new Set<string>();
+  container.querySelectorAll('[is]').forEach(makePlain);
   for (const element of container.querySelectorAll('*')) {
-    const { localName: name } = element;
-    // DOMPurify drops what has it
-    write(element, 'is', undefined);
+    const name = nameOf(element);
     if (element.namespaceURI !== container.namespaceURI) {
       continue;
     }
     if (name.includes('-') && keepsElement(name)) {
       // The Sanitizer API refuses a list that names an attribute twice, or one that all elements have
-      const names = Array.from(element.attributes)
-        .filter(keepsAttribute)
-        .map((attribute) => attribute.name)
-        .filter((attribute) => !attributes.includes(attribute) && !attribute.startsWith('data-'));
-      kept.set(name, [...new Set([...(kept.get(name) ?? []), ...names])]);
+      const names = kept.get(name) ?? new Set<string>();
+      kept.set(name, names);
+      for (const attribute of Array.from(element.attributes).filter(keepsAttribute)) {
+        if (!attributes.includes(attribute.name) && !attribute.name.startsWith('data-')) {
+          names.add(attribute.name);
+        }
+      }
     } else if (!elements.includes(name) && !DROPPED.includes(name)) {
       unwrapped.add(name);
     }
@@ -190,7 +222,7 @@ function sanitize(
       sanitizer: {
         elements: [
           ...elements,
-          ...Array.from(kept, ([name, names]) => ({ name, attributes: names })),
+          ...Array.from(kept, ([name, names]) => ({ name, attributes: [...names] })),
         ],
         attributes: [...attributes],
         replaceWithChildrenElements: [...unwrapped],
@@ -296,15 +328,24 @@ export function cleanHtml(
 }
 
 /** A style sheet in markup: its text, or the address of one. */
-export type FoundStyle = { readonly css: string } | { readonly href: string };
+export interface FoundStyle {
+  readonly css?: string;
+  readonly href?: string;
+  /** The media it is for, such as `print`. */
+  readonly media: string;
+}
 
 /** The style sheets in markup, in order. */
 export function stylesIn(html: string): FoundStyle[] {
   const { body } = document.implementation.createHTMLDocument();
   body.innerHTML = html;
-  return Array.from(body.querySelectorAll('style, link[rel~="stylesheet" i][href]'), (element) =>
-    element.localName === 'style'
-      ? { css: element.textContent }
-      : { href: element.getAttribute('href') ?? '' },
+  return Array.from(
+    body.querySelectorAll('style, link[rel~="stylesheet" i]:not([rel~="alternate" i])'),
+    (element) => ({
+      ...(element.localName === 'style'
+        ? { css: element.textContent }
+        : { href: element.getAttribute('href') ?? '' }),
+      media: element.getAttribute('media') ?? '',
+    }),
   );
 }
