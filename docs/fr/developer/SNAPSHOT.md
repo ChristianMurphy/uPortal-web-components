@@ -41,6 +41,7 @@ comme `-SNAPSHOT` WebJars dans Maven Local.
 
 ```bash
 npm run build
+(cd webcomponents && npm ci && npm run build && npm run package)
 ./gradlew installer
 ```
 

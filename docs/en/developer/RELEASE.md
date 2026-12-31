@@ -1,5 +1,20 @@
 # Releasing uPortal-web-components
 
+The packages are in two groups, each with one version of its own.
+
+## The components in webcomponents
+
+These are `waffle-menu`, `content-carousel`, `esco-content-menu`, `user-profile-menu`, `eyebrow-user-info` and
+`sidebar-nav`. They need the version of Node.js that [their package.json](../../../webcomponents/package.json) names.
+
+1. Set `version` in _webcomponents/package.json_ and update _CHANGELOG.md_
+2. In _webcomponents_: `npm ci && npm run build && npm run package`
+3. For each directory in _webcomponents/build/packages_: `npm publish {directory}`, with `--tag next` for a
+   version such as `2.0.0-alpha.1`
+4. Add each package and version on <https://www.webjars.org/> with the type `NPM`
+
+## The packages in @uportal
+
 1. `git pull upstream master`
    - synchronizes with latest official version
 2. Update the "unreleased" section of _CHANGELOG.md_ with an overview of changes
