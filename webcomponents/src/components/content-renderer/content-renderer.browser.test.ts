@@ -136,6 +136,12 @@ describe('renderTemplate', () => {
     expect(() => renderTemplate(long, { list })).toThrow('makes more than');
   });
 
+  it('asks during a long template whether there is time', () => {
+    const checkTime = vi.fn();
+    renderTemplate('{{a}}'.repeat(1000), {}, undefined, checkTime);
+    expect(checkTime.mock.calls.length).toBeGreaterThan(10);
+  });
+
   it('counts every part of what it looks up and shows', () => {
     const list = Array.from({ length: 100 }, () => 1);
     for (const inner of [
@@ -338,6 +344,32 @@ describe('the styles and custom elements of a portlet', () => {
     });
   });
 
+  /** Others take all of the time, and from then on each look at the clock is 30 ms later. */
+  const useAllTime = () => {
+    let ahead = 0;
+    const real = performance.now.bind(performance);
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => real() + ahead);
+    const checkTime = startWork();
+    ahead = 5000;
+    expect(checkTime).toThrow('too long');
+    now.mockImplementation(() => real() + (ahead += 30));
+    return now;
+  };
+  const answerLater = () => {
+    let resolve: (response: Response) => void = () => {};
+    const promise = new Promise<Response>((done) => {
+      resolve = done;
+    });
+    return {
+      promise,
+      resolve: (response: Response) => {
+        resolve(response);
+      },
+    };
+  };
+  const failures = () =>
+    logged.mock.calls.filter((call: unknown[]) => String(call).includes('too long'));
+
   it.each([
     // It is empty first, and that fails too
     ['a portlet', 2, () => mount('<p>Text</p>'.repeat(20))],
@@ -349,27 +381,82 @@ describe('the styles and custom elements of a portlet', () => {
           `<content-widget-renderer template="${'{{a}}'.repeat(100)}<p>Text</p>"></content-widget-renderer>`,
         ),
     ],
-  ])('tries %s again when others used the time', async (_name, failures, show) => {
-    // Each look at the clock is 30 ms later, and before that others took all of the time
-    let ahead = 0;
-    const real = performance.now.bind(performance);
-    const now = vi.spyOn(performance, 'now').mockImplementation(() => real() + ahead);
-    const checkTime = startWork();
-    ahead = 5000;
-    expect(checkTime).toThrow('too long');
-    now.mockImplementation(() => real() + (ahead += 30));
+  ])('shows %s later when others used the time', async (_name, times, show) => {
+    const now = useAllTime();
     const element = await show();
     await vi.waitFor(() => {
       expect(alertOf(element)).toContain('could not be loaded');
-      expect(logged).toHaveBeenCalledTimes(failures);
+      expect(failures()).toHaveLength(times);
     });
     now.mockRestore();
     await vi.waitFor(
       () => {
         expect(content(element)).toContain('<p>Text</p>');
       },
-      { timeout: 8000 },
+      { timeout: 5000 },
     );
+  });
+
+  it('applies a style sheet later when others used the time', async () => {
+    const styles = answerLater();
+    server.on('GET', '/late.css', () => styles.promise);
+    const element = await mount('<link rel="stylesheet" href="/late.css"><b>A</b>');
+    const now = useAllTime();
+    styles.resolve(new Response('b { color: rgb(1, 2, 3) }'));
+    await vi.waitFor(() => {
+      expect(failures()).toHaveLength(1);
+    });
+    now.mockRestore();
+    await vi.waitFor(
+      () => {
+        expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it('does not go back to a portlet that is gone', async () => {
+    const styles = answerLater();
+    server.on('GET', '/late.css', () => styles.promise).on('GET', '/b.html', text('<b>New</b>'));
+    const now = useAllTime();
+    const element = await mount('<link rel="stylesheet" href="/late.css"><b>Old</b>'.repeat(5));
+    await vi.waitFor(() => {
+      expect(failures()).toHaveLength(2);
+    });
+    now.mockRestore();
+    element.portletHtmlUrl = '/b.html';
+    await vi.waitFor(() => {
+      expect(content(element)).toBe('<b>New</b>');
+    });
+    styles.resolve(new Response('b { color: rgb(1, 2, 3) }'));
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(content(element)).toBe('<b>New</b>');
+    expect(styleOf(element, 'b').color).not.toBe('rgb(1, 2, 3)');
+  });
+
+  it('does not apply a style sheet that comes after its portlet is gone', async () => {
+    const styles = answerLater();
+    server.on('GET', '/late.css', () => styles.promise).on('GET', '/b.html', text('<b>New</b>'));
+    const element = await mount('<link rel="stylesheet" href="/late.css"><b>Old</b>');
+    element.portletHtmlUrl = '/b.html';
+    await vi.waitFor(() => {
+      expect(content(element)).toBe('<b>New</b>');
+    });
+    styles.resolve(new Response('b { color: rgb(1, 2, 3) }'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(styleOf(element, 'b').color).not.toBe('rgb(1, 2, 3)');
+  });
+
+  it('takes 50 style sheets, and each address once', async () => {
+    server.on('GET', '/a.css', text('i { width: 1px }'));
+    const many = Array.from({ length: 60 }, (_, index) => `<style>b { --a: ${index} }</style>`);
+    const element = await mount(
+      `${'<link rel="stylesheet" href="/a.css">'.repeat(5)}${many.join('')}<b>A</b>`,
+    );
+    await vi.waitFor(() => {
+      expect(styleOf(element, 'b').getPropertyValue('--a')).toBe('48');
+    });
+    expect(server.requestsTo('/a.css')).toHaveLength(1);
   });
 
   it('leaves the style sheets of others in its root alone', async () => {

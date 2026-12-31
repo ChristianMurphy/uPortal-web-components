@@ -2,7 +2,7 @@ import type { LitElement, ReactiveController } from 'lit';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
 import { parseHtml } from './parse-html';
-import { Retries, startWork, type Work } from './patience';
+import { runAgain, startWork, type Work } from './patience';
 import { fetchStyles } from './portal-api';
 
 export interface MarkupOptions {
@@ -61,22 +61,12 @@ export function cleanPart(
   return container.innerHTML;
 }
 
-async function loadSheet({
-  css,
-  href = '',
-  media,
-}: FoundStyle): Promise<CSSStyleSheet | undefined> {
-  try {
-    const found = css === undefined ? await fetchStyles(href) : { css, base: document.baseURI };
-    const sheet = found && cleanCss(found.css, found.base, '.foreign-content', startWork());
-    if (sheet) {
-      sheet.media.mediaText = media;
-    }
-    return sheet;
-  } catch (error) {
-    console.error(error);
-    return undefined;
-  }
+const isSame = (one: FoundStyle, other: FoundStyle) =>
+  one.href !== undefined && one.href === other.href && one.media === other.media;
+
+/** The text of a style sheet with where it is, or undefined for one of another origin. */
+async function loadStyle({ css, href = '' }: FoundStyle) {
+  return css === undefined ? fetchStyles(href) : { css, base: document.baseURI };
 }
 
 /**
@@ -87,7 +77,6 @@ async function loadSheet({
 export class Markup implements ReactiveController {
   readonly #host: LitElement;
   readonly #failure: () => string;
-  readonly #retries = new Retries();
   #filled: Element | undefined;
   #shown = '';
   /** The style sheets of the markup, among those of the component and of elements in the markup. */
@@ -104,7 +93,7 @@ export class Markup implements ReactiveController {
   hostConnected(): void {}
 
   /** For `updated`: the content that the component rendered an element for. */
-  show(html: string, options: MarkupOptions): void {
+  show(html: string, options: MarkupOptions, isAgain = false): void {
     const root = this.#host.renderRoot;
     const element = root.querySelector('.foreign-content');
     const shown = JSON.stringify([html, options]);
@@ -124,7 +113,7 @@ export class Markup implements ReactiveController {
     }
     let parsed: DocumentFragment;
     try {
-      const checkTime = startWork();
+      const checkTime = startWork(isAgain);
       parsed = parseHtml(html, checkTime);
       element.replaceChildren(clean(parsed, options, false, checkTime));
     } catch (error) {
@@ -134,29 +123,53 @@ export class Markup implements ReactiveController {
       notice.setAttribute('role', 'alert');
       notice.textContent = this.#failure();
       element.replaceChildren(notice);
-      this.#retries.later(error, shown, () => {
+      runAgain(error, () => {
         if (this.#shown === shown && this.#filled === element) {
           this.#shown = '';
-          this.show(html, options);
+          this.show(html, options, true);
         }
       });
       return;
     }
     if (options.isOwn) {
-      // Each as soon as it is there, in the order of the markup
-      const found = stylesIn(parsed).slice(0, SHEETS);
-      const sheets: (CSSStyleSheet | undefined)[] = found.map(() => undefined);
-      for (const [index, style] of found.entries()) {
-        void loadSheet(style).then((sheet) => {
+      this.#showStyles(
+        root,
+        stylesIn(parsed),
+        () => this.#shown === shown && this.#filled === element,
+      );
+    }
+  }
+
+  /** Adopts each style sheet as soon as it is there, in the order of the markup. */
+  #showStyles(root: ShadowRoot, styles: readonly FoundStyle[], isShown: () => boolean): void {
+    const found = styles
+      // The last of the same counts
+      .filter((style, index) => !styles.slice(index + 1).some((later) => isSame(style, later)))
+      .slice(0, SHEETS);
+    const sheets: (CSSStyleSheet | undefined)[] = found.map(() => undefined);
+    for (const [index, style] of found.entries()) {
+      const add = (loaded: Awaited<ReturnType<typeof loadStyle>>, isAgain = false) => {
+        if (!loaded || !isShown()) {
+          return;
+        }
+        try {
+          const sheet = cleanCss(loaded.css, loaded.base, '.foreign-content', startWork(isAgain));
+          sheet.media.mediaText = style.media;
           sheets[index] = sheet;
-          if (this.#shown === shown && this.#filled === element) {
-            this.#adopt(
-              root,
-              sheets.filter((known) => known !== undefined),
-            );
-          }
-        });
-      }
+          this.#adopt(
+            root,
+            sheets.filter((known) => known !== undefined),
+          );
+        } catch (error) {
+          console.error(error);
+          runAgain(error, () => {
+            add(loaded, true);
+          });
+        }
+      };
+      loadStyle(style).then((loaded) => {
+        add(loaded);
+      }, console.error);
     }
   }
 

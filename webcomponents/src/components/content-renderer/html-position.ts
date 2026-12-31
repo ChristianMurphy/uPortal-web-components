@@ -1,8 +1,11 @@
 /** Elements whose content is text up to their end tag. */
 const TEXT_ELEMENTS = /^(?:style|script|textarea|title|xmp|iframe|noembed|noframes|plaintext)$/;
 
-/** Elements of a drawing or a formula that have HTML in them. */
-const HTML_IN_DRAWINGS = /^(?:foreignobject|desc|title|annotation-xml|mi|mo|mn|ms|mtext)$/;
+/** The elements of a drawing and of a formula that have HTML in them. */
+const HTML_IN = {
+  svg: /^(?:foreignobject|desc|title)$/,
+  math: /^(?:annotation-xml|mi|mo|mn|ms|mtext)$/,
+};
 
 /** Tags of HTML that end the drawing they are in. */
 const ENDS_DRAWING =
@@ -37,13 +40,15 @@ export class HtmlPosition {
   /** Whether a form of the template is open. */
   isInForm = false;
   /**
-   * `drawing` for each open `<svg>` and `<math>`, in which no element has only text, and the name of
+   * The open `<svg>` and `<math>`, in which no element has only text, and the name of
    * each element in it that has HTML in it again.
    */
   #open: string[] = [];
   /** In a tag, whether an attribute has a name but no value yet, and whether a `/` came last. */
   #hasName = false;
   #isClosed = false;
+  /** The attributes of a `<font>`, without their values. */
+  #attributes = '';
   /** The last characters, for the end of a comment or of an element with text. */
   #last = '';
 
@@ -77,6 +82,9 @@ export class HtmlPosition {
           this.#hasName = character !== '/';
         }
         this.#isClosed = character === '/';
+        if (this.name === 'font' && this.#attributes.length < 1000) {
+          this.#attributes += character;
+        }
         break;
       case 'value':
         if (character === '>') {
@@ -149,6 +157,7 @@ export class HtmlPosition {
     this.at = 'tag';
     this.#hasName = false;
     this.#isClosed = character === '/';
+    this.#attributes = '';
   }
 
   #endTag(): void {
@@ -157,21 +166,27 @@ export class HtmlPosition {
     if (/^\/?form$/.test(name)) {
       this.isInForm = name === 'form';
     }
-    const isDrawing = this.#open.at(-1) === 'drawing';
-    if (/^(?:svg|math)$/.test(name)) {
-      if (!isClosed) {
-        this.#open.push('drawing');
-      }
-    } else if (/^\/(?:svg|math)$/.test(name)) {
-      this.#open.splice(Math.max(0, this.#open.lastIndexOf('drawing')));
-    } else if (isDrawing && HTML_IN_DRAWINGS.test(name)) {
+    const inner = this.#open.at(-1);
+    const isDrawing = inner === 'svg' || inner === 'math';
+    if (name === 'svg' || name === 'math') {
       if (!isClosed) {
         this.#open.push(name);
       }
-    } else if (name === `/${this.#open.at(-1)}`) {
+    } else if (name === '/svg' || name === '/math') {
+      const at = this.#open.lastIndexOf(name.slice(1));
+      this.#open.splice(at === -1 ? this.#open.length : at);
+    } else if (isDrawing && HTML_IN[inner].test(name)) {
+      if (!isClosed) {
+        this.#open.push(name);
+      }
+    } else if (name === `/${inner}`) {
       this.#open.pop();
-    } else if (isDrawing && ENDS_DRAWING.test(name)) {
-      while (this.#open.at(-1) === 'drawing') {
+    } else if (
+      isDrawing &&
+      (ENDS_DRAWING.test(name) ||
+        (name === 'font' && /(?:^|[^-\w])(?:color|face|size)(?![-\w])/i.test(this.#attributes)))
+    ) {
+      while (/^(?:svg|math)$/.test(this.#open.at(-1) ?? '')) {
         this.#open.pop();
       }
     }

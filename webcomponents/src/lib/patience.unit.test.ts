@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
-import { Retries, startWork, TooLongError } from './patience';
+import { runAgain, startWork, TooLongError } from './patience';
 
 /** Time in which the page does nothing else, so no timer runs. */
 const work = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
@@ -60,17 +60,25 @@ it('gives time back only while the page is idle', () => {
   later();
 });
 
-it('tries again a few times when others used the time', () => {
-  const retries = new Retries();
-  const retry = vi.fn();
-  for (let attempt = 0; attempt < 5; attempt++) {
-    retries.later(new TooLongError(true), 'a', retry);
-    vi.advanceTimersByTime(10_000);
-  }
-  expect(retry).toHaveBeenCalledTimes(3);
-  retries.later(new TooLongError(true), 'b', retry);
-  retries.later(new TooLongError(false), 'c', retry);
-  retries.later(new TypeError('other'), 'd', retry);
-  vi.advanceTimersByTime(10_000);
-  expect(retry).toHaveBeenCalledTimes(4);
+it('runs work again once, one after the other, with a share of its own', () => {
+  const runs: string[] = [];
+  const error = new TooLongError(true);
+  runAgain(error, () => runs.push('a'));
+  runAgain(error, () => runs.push('b'));
+  runAgain(new TooLongError(false), () => runs.push('c'));
+  runAgain(new TypeError('other'), () => runs.push('d'));
+  expect(runs).toEqual([]);
+  vi.advanceTimersByTime(500);
+  expect(runs).toEqual(['a']);
+  vi.advanceTimersByTime(500);
+  expect(runs).toEqual(['a', 'b']);
+  // Others used all of the time
+  const other = startWork();
+  work(5000);
+  expect(other).toThrow(TooLongError);
+  const again = startWork(true);
+  work(190);
+  again();
+  work(20);
+  expect(again).toThrow(expect.objectContaining({ canRetry: false }));
 });

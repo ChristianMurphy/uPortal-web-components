@@ -156,13 +156,14 @@ class Renderer {
   readonly #clean: CleanValue | undefined;
   #work = 0;
   /** One for the whole template. */
-  readonly #checkTime = startWork();
+  readonly #checkTime: Work;
   readonly #position = new HtmlPosition();
   readonly #cleaned = new Map<string, string>();
   #iterations = 0;
   #length = 0;
 
-  constructor(clean: CleanValue | undefined) {
+  constructor(clean: CleanValue | undefined, checkTime: Work) {
+    this.#checkTime = checkTime;
     this.#clean = clean;
   }
 
@@ -477,6 +478,7 @@ export function renderTemplate(
   template: string,
   context: Readonly<Record<string, unknown>>,
   clean?: CleanValue,
+  checkTime = startWork(),
 ): string {
   if (template.length > LIMITS.template) {
     throw new TemplateError(`the template has more than ${LIMITS.template} characters`);
@@ -491,7 +493,7 @@ export function renderTemplate(
     }
     throw new TemplateError(`the template is not one of Handlebars: ${String(error)}`);
   }
-  return new Renderer(clean).program(program, {
+  return new Renderer(clean, checkTime).program(program, {
     context,
     outer: [],
     data: { values: { root: context }, parent: undefined },

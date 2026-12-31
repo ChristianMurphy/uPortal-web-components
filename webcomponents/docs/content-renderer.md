@@ -87,9 +87,9 @@ address is checked here, and not addresses in JSON or in a list: an element has 
 only elements that you would let every author of a portlet use.
 
 Whatever a portlet places where, it stays inside its box. The portlets of a page share about a second for
-reading their markup, and one that takes longer shows a message. It tries again by itself when others used the
-time. A portlet can have 50,000 elements and texts, and a `style` attribute 10,000 characters. A style sheet
-can still make a page slow.
+reading their markup, and one that takes longer shows a message. When others used the time, it tries once more
+by itself. A portlet can have 50,000 elements and texts, and a `style` attribute 10,000 characters, and a
+style sheet 500,000. A style sheet can still make a page slow.
 
 `raw-markup` turns the cleaning off for a page that trusts the source. With it, `<script>` still does not run,
 but event handlers do. The styles of the page do not reach the content, and its style sheets do not reach the

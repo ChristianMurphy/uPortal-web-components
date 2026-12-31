@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { cleanHtml, copyWanted, sanitize, type CleanHtmlOptions } from './clean-html';
+import { startWork } from './patience';
 
 const PORTLET: CleanHtmlOptions = { profile: 'portlet' };
 
@@ -241,6 +242,50 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     expect(performance.now() - start).toBeLessThan(3000);
   });
 
+  it.each([
+    ['<p>', '<marquee>', '<p>x'],
+    ['<dt>', '<table>', '<dd>x'],
+  ])('ends soon when text makes more of the nodes: %s %s %s', (outer, inner, part) => {
+    useCleaner();
+    const names = ['b', 'i', 'u', 's', 'tt', 'big', 'small', 'em', 'strong', 'code', 'font'];
+    const formats = Array.from(
+      { length: 90 },
+      (_, index) => `<${names[index % 11]} class=${index}>`,
+    );
+    const start = performance.now();
+    for (const [times, limit] of [
+      [400, 500],
+      [24_000, 3000],
+    ] as const) {
+      const work = startWork();
+      const from = performance.now();
+      try {
+        const nodes = cleanHtml(
+          `${outer}${formats.join('')}${inner}${part.repeat(times)}`,
+          PORTLET,
+          work,
+        );
+        expect(nodes.querySelectorAll('*').length).toBeLessThan(2 * times + 300);
+      } catch (error) {
+        expect(String(error)).toMatch(/too long|many more/);
+      }
+      expect(performance.now() - from).toBeLessThan(limit);
+    }
+    expect(performance.now() - start).toBeLessThan(3500);
+  });
+
+  it('asks for each style whether there is time', () => {
+    useCleaner();
+    const count = (html: string) => {
+      const checkTime = vi.fn();
+      cleanHtml(html, PORTLET, checkTime);
+      return checkTime.mock.calls.length;
+    };
+    const more =
+      count('<b style="color:red"></b>'.repeat(50)) - count('<b title="color:red"></b>'.repeat(50));
+    expect(more).toBeGreaterThanOrEqual(50);
+  });
+
   it('drops a style that is very long or goes very deep', () => {
     useCleaner();
     const long = `color: red;${' '.repeat(10_000)}`;
@@ -297,11 +342,11 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
   it('removes what is unwanted in the last step alone', () => {
     useCleaner();
     const container = make(UNWANTED, 'div');
-    const result = textOf(sanitize({ container, kept: new Map() }, ['div', 'b'], RULES));
+    const result = textOf(sanitize({ container, kept: new Map() }, ['div', 'b'], RULES, () => {}));
     expect(result).toMatch(/^<b class="a">A<\/b>(?:B)?$/);
     const kept = new Map([['x-other', new Set(['title'])]]);
     const custom = make('<x-other title="a" onclick="void 0"><script></script></x-other>', 'div');
-    expect(textOf(sanitize({ container: custom, kept }, ['div'], RULES))).toBe(
+    expect(textOf(sanitize({ container: custom, kept }, ['div'], RULES, () => {}))).toBe(
       '<x-other title="a"></x-other>',
     );
   });

@@ -258,6 +258,7 @@ export function sanitize(
   { container: copied, kept }: Copy,
   elements: readonly string[],
   { attributes, data }: Profile,
+  checkTime: Work,
 ): DocumentFragment {
   // Not one of the page, where an image loads before its address is checked
   const fragment = copied.ownerDocument.createDocumentFragment();
@@ -270,7 +271,14 @@ export function sanitize(
         element.prepend('\n');
       }
     }
-    container.setHTML(copied.innerHTML, {
+    // It reads the text in one go. Some nodes cannot be written as text, such as a <p> in a <p>, and
+    // reading them again can make many times as many. So this reads it before, in steps
+    const text = copied.innerHTML;
+    const before = copied.querySelectorAll('*').length;
+    if (parseHtml(text, checkTime).querySelectorAll('*').length > 2 * before + 100) {
+      throw new TypeError('markup has tags in each other that make many more');
+    }
+    container.setHTML(text, {
       sanitizer: {
         elements: [
           ...elements,
@@ -356,7 +364,7 @@ export function cleanHtml(
   const elements = fieldsOnly ? ELEMENTS : [...ELEMENTS, 'form'];
   const parsed = typeof markup === 'string' ? parseHtml(markup, checkTime) : markup;
   const copy = copyWanted(parsed, elements, profile, keepsElement, checkTime);
-  const fragment = sanitize(copy, elements, profile);
+  const fragment = sanitize(copy, elements, profile, checkTime);
   checkTime();
   for (const element of fragment.querySelectorAll('*')) {
     if (copy.kept.has(element.localName)) {

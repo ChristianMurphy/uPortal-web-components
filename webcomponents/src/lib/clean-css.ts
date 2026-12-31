@@ -142,6 +142,9 @@ function splitDeclarations(text: string): string[] {
   return [...parts, text.slice(start)];
 }
 
+/** The characters of a style sheet; Bootstrap has less than 300,000. */
+const SHEET = 500_000;
+
 /** The longest selector of one element. A browser fails with a very long one. */
 const SELECTOR = 500;
 
@@ -299,6 +302,7 @@ function cleanRule(rule: CSSRule, base: string, scope: string, checkTime: Work):
   }
   if (rule instanceof CSSKeyframesRule) {
     for (const frame of rule.cssRules) {
+      checkTime();
       if (frame instanceof CSSKeyframeRule) {
         cleanDeclarations(frame.style, base);
       }
@@ -336,9 +340,13 @@ export function cleanCss(
 ): CSSStyleSheet {
   // As a browser does first
   const css = text.replaceAll(/\r\n?|\f/g, '\n').replaceAll('\0', '\uFFFD');
+  if (css.length > SHEET) {
+    throw new TypeError(`a style sheet of a portlet has more than ${SHEET} characters`);
+  }
   if (!isShallow(css)) {
     throw new TypeError('a style sheet of a portlet has too many brackets in brackets');
   }
+  checkTime();
   const sheet = new CSSStyleSheet();
   // It leaves out @import by itself
   sheet.replaceSync(css);

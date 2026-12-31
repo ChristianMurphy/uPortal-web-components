@@ -164,6 +164,10 @@ describe('cleanCss', () => {
     expect(() => cleaned(css)).toThrow('too many brackets');
   });
 
+  it('refuses a very long sheet', () => {
+    expect(() => cleaned(' '.repeat(500_001))).toThrow('more than 500000 characters');
+  });
+
   it('reads brackets as a browser does', () => {
     const css = '.a\\{ { --b: "{"; } '.repeat(60) + 'a { --b: url({); } '.repeat(60);
     expect(cleanCss(css, BASE, '.box', startWork()).cssRules).toHaveLength(120);
@@ -180,7 +184,7 @@ describe('cleanCss', () => {
   it('asks for each rule whether there is time', () => {
     const checkTime = vi.fn();
     cleanCss('a { } @media all { b { } i { } }', BASE, '.box', checkTime);
-    expect(checkTime).toHaveBeenCalledTimes(5);
+    expect(checkTime).toHaveBeenCalledTimes(6);
   });
 
   it('is fast with long values', () => {

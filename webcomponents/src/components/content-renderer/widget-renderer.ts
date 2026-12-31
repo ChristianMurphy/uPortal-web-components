@@ -5,7 +5,7 @@ import { cleanPart, Markup, type MarkupOptions } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { parseUrl } from '../../lib/parse-url';
 import { data, defaults, restoreDefaults, text } from '../../lib/properties';
-import { Retries } from '../../lib/patience';
+import { runAgain, startWork } from '../../lib/patience';
 import { safeUrl } from '../../lib/safe-url';
 import { mayReceiveToken } from '../../lib/token-origins';
 import { ResourceController } from '../../state/resource-controller';
@@ -63,7 +63,8 @@ export class WidgetRenderer extends LitElement {
   declare customElements: string;
 
   readonly #content = new ResourceController(this, loadData);
-  readonly #retries = new Retries();
+  /** Whether the template is filled again after others used the time. */
+  #isAgain = false;
   readonly #markup = new Markup(this, () => catalog.text('status.failed'));
   #settings: JsonObject = {};
   /** What the template makes, or undefined when it cannot be filled. */
@@ -146,6 +147,8 @@ export class WidgetRenderer extends LitElement {
       return;
     }
     this.#filledWith = values;
+    const isAgain = this.#isAgain;
+    this.#isAgain = false;
     if (this.url && loaded === undefined) {
       this.#made = '';
       return;
@@ -157,13 +160,17 @@ export class WidgetRenderer extends LitElement {
         options.isRaw
           ? undefined
           : (markup, isInForm, checkTime) => cleanPart(markup, options, isInForm, checkTime),
+        startWork(isAgain),
       );
     } catch (error) {
       console.error(error);
       this.#made = undefined;
-      this.#retries.later(error, this.template, () => {
-        this.#filledWith = [];
-        this.requestUpdate();
+      runAgain(error, () => {
+        if (this.#filledWith === values) {
+          this.#isAgain = true;
+          this.#filledWith = [];
+          this.requestUpdate();
+        }
       });
     }
   }
