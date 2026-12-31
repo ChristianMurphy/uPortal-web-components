@@ -1,3 +1,4 @@
+import type { Work } from './patience';
 import { parseUrl } from './parse-url';
 
 const CLOSING: ReadonlyMap<string, string> = new Map([
@@ -204,7 +205,7 @@ function keepsSelector(selector: string): boolean {
   return (
     /^[-\w\u0080-\uFFFF\s#.:*>+~,()[\]=^$|]*$/.test(plain) &&
     (plain.match(/::[-\w]*/g) ?? []).every((name) => PSEUDO_ELEMENTS.test(name)) &&
-    Array.from(plain.matchAll(/([-\w:]*)\(/g)).every(({ 1: name = '', index }) => {
+    Array.from(plain.matchAll(/(?<![-\w:])([-\w:]*)\(/g)).every(({ 1: name = '', index }) => {
       const start = index + name.length + 1;
       const [inside = ''] = /^[^()]*/.exec(plain.slice(start, start + 1000)) ?? [];
       return /:nth-[-a-z]+$/i.test(name)
@@ -235,7 +236,7 @@ function hasCombinatorInside(selector: string): boolean {
 const DEPTH = 50;
 
 /** Whether the browser can read a style sheet without going very deep. */
-function isShallow(css: string): boolean {
+export function isShallow(css: string): boolean {
   const open: string[] = [];
   const tokens =
     /<!--|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
@@ -271,7 +272,8 @@ interface RuleList {
 }
 
 /** Cleans a rule in place. False when it has to go. */
-function cleanRule(rule: CSSRule, base: string, scope: string): boolean {
+function cleanRule(rule: CSSRule, base: string, scope: string, checkTime: Work): boolean {
+  checkTime();
   if (rule instanceof CSSStyleRule) {
     // A rule inside a rule can have `&` where it means what is outside the scope
     const nested = 'cssRules' in rule && 'deleteRule' in rule ? rule : undefined;
@@ -280,8 +282,8 @@ function cleanRule(rule: CSSRule, base: string, scope: string): boolean {
     }
     const before = rule.selectorText;
     if (
-      !keepsSelector(before) ||
-      splitSelectors(before).some((selector) => selector.length > SELECTOR)
+      splitSelectors(before).some((selector) => selector.length > SELECTOR) ||
+      !keepsSelector(before)
     ) {
       return false;
     }
@@ -304,17 +306,17 @@ function cleanRule(rule: CSSRule, base: string, scope: string): boolean {
     return true;
   }
   if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
-    cleanRules(rule, base, scope);
+    cleanRules(rule, base, scope, checkTime);
     return true;
   }
   return false;
 }
 
-function cleanRules(list: RuleList, base: string, scope: string): void {
+function cleanRules(list: RuleList, base: string, scope: string, checkTime: Work): void {
   for (let index = list.cssRules.length - 1; index >= 0; index--) {
     const rule = list.cssRules[index];
     // A namespace can only go when nothing else is left, and does nothing without other names
-    if (rule && !(rule instanceof CSSNamespaceRule) && !cleanRule(rule, base, scope)) {
+    if (rule && !(rule instanceof CSSNamespaceRule) && !cleanRule(rule, base, scope, checkTime)) {
       list.deleteRule(index);
     }
   }
@@ -326,7 +328,12 @@ function cleanRules(list: RuleList, base: string, scope: string): void {
  * other rules than those of styles, media, support and keyframes go. `base` is where the sheet comes
  * from.
  */
-export function cleanCss(text: string, base: string, scope: string): CSSStyleSheet {
+export function cleanCss(
+  text: string,
+  base: string,
+  scope: string,
+  checkTime: Work,
+): CSSStyleSheet {
   // As a browser does first
   const css = text.replaceAll(/\r\n?|\f/g, '\n').replaceAll('\0', '\uFFFD');
   if (!isShallow(css)) {
@@ -335,6 +342,7 @@ export function cleanCss(text: string, base: string, scope: string): CSSStyleShe
   const sheet = new CSSStyleSheet();
   // It leaves out @import by itself
   sheet.replaceSync(css);
-  cleanRules(sheet, base, scope);
+  checkTime();
+  cleanRules(sheet, base, scope, checkTime);
   return sheet;
 }

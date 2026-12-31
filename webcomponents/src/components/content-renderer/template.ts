@@ -1,6 +1,6 @@
 import * as handlebars from '@handlebars/parser';
 import { isObject } from '../../lib/guards';
-import { startWork } from '../../lib/patience';
+import { startWork, type Work } from '../../lib/patience';
 import { HtmlPosition, placeValue } from './html-position';
 
 /**
@@ -147,7 +147,7 @@ function checkNesting(template: string): void {
 }
 
 /** Cleans the markup of a value in `{{{ }}}`, which can be in a form of the template. */
-export type CleanValue = (markup: string, isInForm: boolean) => string;
+export type CleanValue = (markup: string, isInForm: boolean, checkTime: Work) => string;
 
 /** What a part costs besides itself, as `work`. */
 const COSTS = { log: 500, clean: 25 };
@@ -155,6 +155,8 @@ const COSTS = { log: 500, clean: 25 };
 class Renderer {
   readonly #clean: CleanValue | undefined;
   #work = 0;
+  /** One for the whole template. */
+  readonly #checkTime = startWork();
   readonly #position = new HtmlPosition();
   readonly #cleaned = new Map<string, string>();
   #iterations = 0;
@@ -202,11 +204,7 @@ class Renderer {
       return known;
     }
     this.#step(COSTS.clean);
-    const isTooLong = startWork();
-    const cleaned = clean(markup, isInForm);
-    if (isTooLong()) {
-      throw new TemplateError('the values of the template take too long to clean');
-    }
+    const cleaned = clean(markup, isInForm, this.#checkTime);
     this.#cleaned.set(key, cleaned);
     return cleaned;
   }
@@ -214,6 +212,9 @@ class Renderer {
   /** Counts one part; true, so that it can be in a condition. */
   #step(work = 1): true {
     this.#work += work;
+    if (this.#work % 100 === 0) {
+      this.#checkTime();
+    }
     if (this.#work > LIMITS.work) {
       throw new TemplateError(`the template has more than ${LIMITS.work} parts to fill`);
     }

@@ -5,6 +5,7 @@ import { cleanPart, Markup, type MarkupOptions } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { parseUrl } from '../../lib/parse-url';
 import { data, defaults, restoreDefaults, text } from '../../lib/properties';
+import { Retries } from '../../lib/patience';
 import { safeUrl } from '../../lib/safe-url';
 import { mayReceiveToken } from '../../lib/token-origins';
 import { ResourceController } from '../../state/resource-controller';
@@ -62,6 +63,7 @@ export class WidgetRenderer extends LitElement {
   declare customElements: string;
 
   readonly #content = new ResourceController(this, loadData);
+  readonly #retries = new Retries();
   readonly #markup = new Markup(this, () => catalog.text('status.failed'));
   #settings: JsonObject = {};
   /** What the template makes, or undefined when it cannot be filled. */
@@ -152,11 +154,17 @@ export class WidgetRenderer extends LitElement {
       this.#made = renderTemplate(
         this.template,
         { $root: { tabContext: this.type }, content, config: this.#settings },
-        options.isRaw ? undefined : (markup, isInForm) => cleanPart(markup, options, isInForm),
+        options.isRaw
+          ? undefined
+          : (markup, isInForm, checkTime) => cleanPart(markup, options, isInForm, checkTime),
       );
     } catch (error) {
       console.error(error);
       this.#made = undefined;
+      this.#retries.later(error, this.template, () => {
+        this.#filledWith = [];
+        this.requestUpdate();
+      });
     }
   }
 

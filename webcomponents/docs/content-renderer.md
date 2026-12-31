@@ -82,11 +82,14 @@ Markup of the page's own origin also keeps these, and markup of another origin d
   the tag goes, and what is in it stays. The content renderers and the dashboards never stay. A portlet cannot
   define its element here, because its scripts do not run.
 
-An element acts as the user and with what the portlet writes in its attributes. Name only elements that you would
-let every author of a portlet use.
+An element acts as the user and with what the portlet writes in its attributes. Only an attribute that is an
+address is checked here, and not addresses in JSON or in a list: an element has to check these by itself. Name
+only elements that you would let every author of a portlet use.
 
-Whatever a portlet places where, it stays inside its box. The portlets of a page share about a second for reading
-their markup, and one that takes longer shows a message. A style sheet can still make a page slow.
+Whatever a portlet places where, it stays inside its box. The portlets of a page share about a second for
+reading their markup, and one that takes longer shows a message. It tries again by itself when others used the
+time. A portlet can have 50,000 elements and texts, and a `style` attribute 10,000 characters. A style sheet
+can still make a page slow.
 
 `raw-markup` turns the cleaning off for a page that trusts the source. With it, `<script>` still does not run,
 but event handlers do. The styles of the page do not reach the content, and its style sheets do not reach the
@@ -101,8 +104,11 @@ are no partials, decorators or helpers of the site.
 The template gets `config`, `content` (the JSON of `url`, or an empty object) and `$root.tabContext` (the
 `type`). It sees only what the data itself has, and nothing for a function. Each `{{{value}}}` is cleaned by
 itself, unless `raw-markup` is set. It cannot open a tag that another part of the template closes, and style
-sheets in it go. In an attribute it stays the text of that attribute, which needs quotes. In a form its own
-form tags go. A call of `log` counts as 500 parts, and cleaning a value as 25.
+sheets in it go. In an attribute it stays the text of that attribute, which needs quotes. In a tag it can add
+`checked`, `selected`, `disabled`, `readonly`, `required`, `multiple`, `open`, `reversed`, `class`, `title`,
+`role`, `lang`, `dir`, `tabindex`, `placeholder`, `aria-` and `data-` attributes, with values in double
+quotes, and no other. In a form its own form tags go. A call of `log` counts as 500 parts, and cleaning a
+value as 25.
 
 A template can have 100,000 characters, make 300,000, repeat 5,000 times, fill 50,000 parts and go 50 levels
 deep.

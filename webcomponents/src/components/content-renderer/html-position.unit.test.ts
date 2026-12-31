@@ -51,6 +51,13 @@ describe('HtmlPosition', () => {
     ['<svg><title>a', 'text'],
     ['<svg a="b"><style></svg><style>', 'raw'],
     ['<svg/><title>', 'raw'],
+    ['<svg><p><textarea>', 'raw'],
+    ['<svg><g></p><textarea>', 'raw'],
+    ['<svg><desc><p></desc><style>', 'text'],
+    ['<svg><foreignObject><textarea>', 'raw'],
+    ['<svg><foreignObject><textarea></textarea></foreignObject><title/><g a="', '"'],
+    ['<svg><foreignObject></svg><textarea>', 'raw'],
+    ['<math><mi><textarea>', 'raw'],
     ['<svg a=b/><title>', 'text'],
     ['<!doctype html', 'comment'],
     ['<!doctype html>', 'text'],
@@ -71,6 +78,12 @@ describe('HtmlPosition', () => {
   });
 });
 
+it('is fast with a long name', () => {
+  const start = performance.now();
+  after(`<${'a'.repeat(300_000)}`);
+  expect(performance.now() - start).toBeLessThan(500);
+});
+
 it('knows whether a form is open', () => {
   expect(after('<form a="b"><p>').isInForm).toBe(true);
   expect(after('<form><p></form>').isInForm).toBe(false);
@@ -87,6 +100,8 @@ describe('placeValue', () => {
     ['<', 'img src=a', 'img&#32;src&#61;a'],
     ['<input ', 'checked class="a b"', 'checked class="a b"'],
     ['<input ', 'src=a?', 'src&#61;a?'],
+    ['<form ', 'action="/a"', 'action&#61;&#34;&#47;a&#34;'],
+    ['<input ', 'aria-label="a" disabled', 'aria-label="a" disabled'],
     ['<input ', 'title="a', 'title&#61;&#34;a'],
     ['<!-- ', 'a -->', 'a --'],
     ['<style>', 'a > b {}</style>', 'a > b {}/style>'],

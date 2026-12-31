@@ -2,6 +2,7 @@ import type { LitElement, ReactiveController } from 'lit';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
 import { parseHtml } from './parse-html';
+import { Retries, startWork, type Work } from './patience';
 import { fetchStyles } from './portal-api';
 
 export interface MarkupOptions {
@@ -22,23 +23,33 @@ const SHEETS = 50;
 function clean(
   html: string | DocumentFragment,
   { isOwn, customElements }: MarkupOptions,
-  isInForm = false,
+  isInForm: boolean,
+  checkTime: Work,
 ): DocumentFragment {
   const named = customElements.split(/\s+/);
-  return cleanHtml(html, {
-    profile: 'portlet',
-    fieldsOnly: !isOwn || isInForm,
-    keepsElement: (name) => isOwn && named.includes(name) && !RENDERERS.test(name),
-  });
+  return cleanHtml(
+    html,
+    {
+      profile: 'portlet',
+      fieldsOnly: !isOwn || isInForm,
+      keepsElement: (name) => isOwn && named.includes(name) && !RENDERERS.test(name),
+    },
+    checkTime,
+  );
 }
 
 /**
  * Cleans a part of the markup by itself. What it leaves open ends there, and so it cannot make the
  * markup after it a part of an address.
  */
-export function cleanPart(html: string, options: MarkupOptions, isInForm: boolean): string {
+export function cleanPart(
+  html: string,
+  options: MarkupOptions,
+  isInForm: boolean,
+  checkTime: Work,
+): string {
   const container = document.implementation.createHTMLDocument().createElement('div');
-  container.append(clean(html, options, isInForm));
+  container.append(clean(html, options, isInForm, checkTime));
   for (const field of container.querySelectorAll('[form]')) {
     // It could join a form of the markup around it. A field in a form can hide the method
     Element.prototype.removeAttribute.call(field, 'form');
@@ -57,7 +68,7 @@ async function loadSheet({
 }: FoundStyle): Promise<CSSStyleSheet | undefined> {
   try {
     const found = css === undefined ? await fetchStyles(href) : { css, base: document.baseURI };
-    const sheet = found && cleanCss(found.css, found.base, '.foreign-content');
+    const sheet = found && cleanCss(found.css, found.base, '.foreign-content', startWork());
     if (sheet) {
       sheet.media.mediaText = media;
     }
@@ -76,6 +87,7 @@ async function loadSheet({
 export class Markup implements ReactiveController {
   readonly #host: LitElement;
   readonly #failure: () => string;
+  readonly #retries = new Retries();
   #filled: Element | undefined;
   #shown = '';
   /** The style sheets of the markup, among those of the component and of elements in the markup. */
@@ -112,8 +124,9 @@ export class Markup implements ReactiveController {
     }
     let parsed: DocumentFragment;
     try {
-      parsed = parseHtml(html);
-      element.replaceChildren(clean(parsed, options));
+      const checkTime = startWork();
+      parsed = parseHtml(html, checkTime);
+      element.replaceChildren(clean(parsed, options, false, checkTime));
     } catch (error) {
       console.error(error);
       const notice = document.createElement('p');
@@ -121,6 +134,12 @@ export class Markup implements ReactiveController {
       notice.setAttribute('role', 'alert');
       notice.textContent = this.#failure();
       element.replaceChildren(notice);
+      this.#retries.later(error, shown, () => {
+        if (this.#shown === shown && this.#filled === element) {
+          this.#shown = '';
+          this.show(html, options);
+        }
+      });
       return;
     }
     if (options.isOwn) {

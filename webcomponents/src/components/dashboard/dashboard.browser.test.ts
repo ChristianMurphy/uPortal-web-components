@@ -114,6 +114,38 @@ describe('dashboard-content-grid', () => {
     });
   });
 
+  it('gives its rules to each portlet and widget', async () => {
+    const widget = card('a', 'A', { widgetTemplate: 'Text' });
+    server.on('GET', LAYOUT, json(layoutOf({ One: [widget, news] })));
+    const element = await mount(
+      'raw-markup custom-elements="x-a" token-origins="https://a.example" content-origins="https://b.example"',
+    );
+    await vi.waitFor(() => {
+      expect(inside(element, 'content-widget-renderer, content-portlet-renderer')).toHaveLength(2);
+    });
+    for (const renderer of inside(element, 'content-widget-renderer, content-portlet-renderer')) {
+      expect(renderer).toMatchObject({
+        rawMarkup: true,
+        customElements: 'x-a',
+        tokenOrigins: 'https://a.example',
+        contentOrigins: 'https://b.example',
+      });
+    }
+  });
+
+  it('keeps the address of a portlet that another site says more about', async () => {
+    const doc = 'https://a.example/doc.json';
+    const more = { fname: 'news', url: '/other.html', title: 'More' };
+    server.on('GET', doc, json({ layout: [more] }));
+    const element = await mount(
+      `layout-doc-url="${doc}" use-layout-doc-data content-origins="https://a.example"`,
+    );
+    await vi.waitFor(() => {
+      expect(texts(element)[0]).toBe('All the news');
+    });
+    expect(server.requestsTo('/other.html')).toHaveLength(0);
+  });
+
   it('shows the portlets also without the layout documents', async () => {
     const element = await mount('use-layout-doc-data');
     await vi.waitFor(() => {

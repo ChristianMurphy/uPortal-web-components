@@ -1,5 +1,7 @@
 import DOMPurify from 'dompurify';
+import { isShallow } from './clean-css';
 import { parseHtml, TEMPLATE } from './parse-html';
+import { startWork, type Work } from './patience';
 import { parseUrl } from './parse-url';
 import { safeAction, safeImage, safeUrl } from './safe-url';
 
@@ -147,7 +149,12 @@ const EXTRA_ATTRIBUTES = 100;
  */
 const HIDING = 'field-';
 
-interface Copy {
+/** The elements of one portlet; more would take the browser long to place. */
+const ELEMENTS_AT_MOST = 50_000;
+/** The characters of a `style` attribute. */
+const STYLE = 10_000;
+
+export interface Copy {
   readonly container: HTMLElement;
   /** The custom elements in it, with the names of their attributes. */
   readonly kept: ReadonlyMap<string, ReadonlySet<string>>;
@@ -158,12 +165,14 @@ interface Copy {
  * API or DOMPurify. The copy leaves them little to do, the same for both, and has no element that is
  * another than its name says (`is`).
  */
-function copyWanted(
+export function copyWanted(
   parsed: DocumentFragment,
   elements: readonly string[],
   { attributes, data }: Profile,
   keepsElement: (name: string) => boolean,
+  checkTime: Work,
 ): Copy {
+  let count = 0;
   const page = parsed.ownerDocument;
   const container = page.createElement('div');
   const kept = new Map<string, Set<string>>();
@@ -186,7 +195,9 @@ function copyWanted(
         continue;
       }
       const node = Element.prototype.getAttributeNode.call(element, attribute);
-      if (node && (!isCustom || keepsAttribute(node))) {
+      const isDeep =
+        attribute === 'style' && node && (node.value.length > STYLE || !isShallow(node.value));
+      if (node && !isDeep && (!isCustom || keepsAttribute(node))) {
         // Not `setAttribute`, which refuses some names that a parser takes
         const own = page.importNode(node);
         if (attribute === 'name' || attribute === 'id') {
@@ -209,6 +220,13 @@ function copyWanted(
     }
     do {
       const node = walker.currentNode;
+      count += 1;
+      if (count % 100 === 0) {
+        checkTime();
+      }
+      if (count > ELEMENTS_AT_MOST) {
+        throw new TypeError(`markup has more than ${ELEMENTS_AT_MOST} parts`);
+      }
       if (!(node instanceof Element)) {
         target.append(node.textContent ?? '');
         continue;
@@ -235,7 +253,8 @@ function copyWanted(
   return { container, kept };
 }
 
-function sanitize(
+/** What decides in the end which nodes stay. */
+export function sanitize(
   { container: copied, kept }: Copy,
   elements: readonly string[],
   { attributes, data }: Profile,
@@ -307,19 +326,19 @@ function write(element: Element, name: string, value: string | undefined): void 
 function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefined {
   const { style } = document.createElement('span');
   style.cssText = element.getAttribute('style') ?? '';
+  const clean: string[] = [];
   for (const name of Array.from(style)) {
-    const value = style.getPropertyValue(name);
-    const functions = value.replaceAll(/\b(?:rgba?|hsla?|hwb|(?:ok)?(?:lab|lch)|color)\(/gi, '');
-    // A negative margin could move it over what is around it. A part of `margin: var(--a)` is empty
-    if (
-      value === '' ||
-      !keepsStyle(name, element) ||
-      functions.includes('(') ||
-      value.startsWith('-')
-    ) {
-      style.removeProperty(name);
+    if (keepsStyle(name, element)) {
+      const value = style.getPropertyValue(name);
+      const functions = value.replaceAll(/\b(?:rgba?|hsla?|hwb|(?:ok)?(?:lab|lch)|color)\(/gi, '');
+      // A negative margin could move it over what is around it. A part of `margin: var(--a)` is empty
+      if (value !== '' && !functions.includes('(') && !value.startsWith('-')) {
+        const priority = style.getPropertyPriority(name) && ' !important';
+        clean.push(`${name}: ${value}${priority}`);
+      }
     }
   }
+  style.cssText = clean.join('; ');
   return style.cssText || undefined;
 }
 
@@ -331,12 +350,14 @@ function cleanStyle(element: Element, { keepsStyle }: Profile): string | undefin
 export function cleanHtml(
   markup: string | DocumentFragment,
   { profile: name, fieldsOnly = false, keepsElement = () => false }: CleanHtmlOptions,
+  checkTime = startWork(),
 ): DocumentFragment {
   const profile = PROFILES[name];
   const elements = fieldsOnly ? ELEMENTS : [...ELEMENTS, 'form'];
-  const parsed = typeof markup === 'string' ? parseHtml(markup) : markup;
-  const copy = copyWanted(parsed, elements, profile, keepsElement);
+  const parsed = typeof markup === 'string' ? parseHtml(markup, checkTime) : markup;
+  const copy = copyWanted(parsed, elements, profile, keepsElement, checkTime);
   const fragment = sanitize(copy, elements, profile);
+  checkTime();
   for (const element of fragment.querySelectorAll('*')) {
     if (copy.kept.has(element.localName)) {
       for (const attribute of Array.from(element.attributes)) {
@@ -347,6 +368,7 @@ export function cleanHtml(
     }
   }
   for (const element of fragment.querySelectorAll('[style]')) {
+    checkTime();
     write(element, 'style', cleanStyle(element, profile));
   }
   for (const [attribute, safe] of [

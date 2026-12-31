@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { cleanHtml, type CleanHtmlOptions } from './clean-html';
+import { cleanHtml, copyWanted, sanitize, type CleanHtmlOptions } from './clean-html';
 
 const PORTLET: CleanHtmlOptions = { profile: 'portlet' };
 
 function cleaned(html: string, options = PORTLET): string {
   const container = document.createElement('div');
-  container.append(cleanHtml(html, options));
+  // The tests measure the time themselves
+  container.append(cleanHtml(html, options, () => {}));
   return container.innerHTML;
 }
 
@@ -174,7 +175,7 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
     useCleaner();
     expect(cleaned('A<template><b>B</b></template>C</template>D<template>E')).toBe('ACD');
     expect(cleaned('<tr><td>1</td></tr>')).toBe('<tr><td>1</td></tr>');
-    expect(cleaned('<br>'.repeat(150_000))).toHaveLength(600_000);
+    expect(cleaned('<br>'.repeat(49_000))).toHaveLength(196_000);
   });
 
   it('leaves out a form in a form', () => {
@@ -195,6 +196,11 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
 
   it.each([
     ['special elements', () => `${'<b is="x">'.repeat(450)}${'<hr>'.repeat(20_000)}`],
+    [
+      'styles',
+      () => `<b style="${Array.from({ length: 9000 }, (_, index) => `--${index}:`).join(';')}">`,
+    ],
+    ['long styles', () => `<b style="${'--a:1;'.repeat(30_000)}">`],
     ['flat special elements', () => '<b is="x"></b>'.repeat(10_000)],
     ['unknown elements', () => `${'<q-a>'.repeat(450)}${'<hr>'.repeat(20_000)}`],
     [
@@ -219,5 +225,90 @@ describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner)
   it('gives nodes that are not part of the page yet, so no image loads', () => {
     useCleaner();
     expect(cleanHtml('<img src="/a.png">', PORTLET).ownerDocument).not.toBe(document);
+  });
+
+  it('ends soon when each tag makes the browser repeat hundreds of others', () => {
+    useCleaner();
+    const formats = Array.from({ length: 480 }, (_, index) => `<b ${index.toString(36)}>`).join('');
+    const start = performance.now();
+    const checkTime = () => {
+      if (performance.now() - start > 500) {
+        throw new Error('too long');
+      }
+    };
+    const html = `<p>${formats}${'<p>x'.repeat(1000)}`;
+    expect(() => cleanHtml(html, PORTLET, checkTime)).toThrow('too long');
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+
+  it('drops a style that is very long or goes very deep', () => {
+    useCleaner();
+    const long = `color: red;${' '.repeat(10_000)}`;
+    const deep = `color: red; --a: ${'('.repeat(60)}`;
+    expect(cleaned(`<b style="${long}">A</b><b style="${deep}">B</b>`)).toBe('<b>A</b><b>B</b>');
+  });
+
+  it('drops a style with thousands of brackets in each other', () => {
+    useCleaner();
+    const deep = `${'calc('.repeat(5000)}1px${')'.repeat(5000)}`;
+    expect(
+      cleaned(
+        `<b style="width:${deep.slice(0, 9000)}">A</b><b style="--a:${'('.repeat(9000)}">B</b>`,
+      ),
+    ).toBe('<b>A</b><b>B</b>');
+  });
+
+  it('refuses markup with very many parts', () => {
+    useCleaner();
+    expect(() => cleaned('<br>'.repeat(50_001))).toThrow('more than 50000 parts');
+  });
+
+  it('asks during all of the cleaning whether there is time', () => {
+    useCleaner();
+    const parsed = document.createDocumentFragment();
+    for (let index = 0; index < 1000; index++) {
+      parsed.append(document.createElement('br'));
+    }
+    const checkTime = vi.fn();
+    cleanHtml(parsed, PORTLET, checkTime);
+    expect(checkTime.mock.calls.length).toBeGreaterThan(10);
+  });
+
+  // The two steps have to hold each by itself, so here is each without the other
+  const RULES = {
+    attributes: ['class', 'style', 'href', 'name'],
+    data: true,
+    keepsStyle: () => true,
+  };
+  const UNWANTED =
+    '<b class="a" onclick="void 0" srcset="b">A</b><script>void 0</script><iframe></iframe>' +
+    '<style>b { }</style><x-other onclick="void 0">B</x-other><object></object><!-- c --><svg><a></a></svg>';
+  const make = (html: string, tag: 'div' | 'template') => {
+    const element = document.implementation.createHTMLDocument().createElement(tag);
+    element.innerHTML = html;
+    return element;
+  };
+  const textOf = (nodes: DocumentFragment) => {
+    const container = document.createElement('div');
+    container.append(nodes);
+    return container.innerHTML;
+  };
+
+  it('removes what is unwanted in the last step alone', () => {
+    useCleaner();
+    const container = make(UNWANTED, 'div');
+    const result = textOf(sanitize({ container, kept: new Map() }, ['div', 'b'], RULES));
+    expect(result).toMatch(/^<b class="a">A<\/b>(?:B)?$/);
+    const kept = new Map([['x-other', new Set(['title'])]]);
+    const custom = make('<x-other title="a" onclick="void 0"><script></script></x-other>', 'div');
+    expect(textOf(sanitize({ container: custom, kept }, ['div'], RULES))).toBe(
+      '<x-other title="a"></x-other>',
+    );
+  });
+
+  it('copies nothing that is unwanted in the first step alone', () => {
+    const parsed = (make(UNWANTED, 'template') as HTMLTemplateElement).content;
+    const { container } = copyWanted(parsed, ['b'], RULES, () => false, vi.fn());
+    expect(container.innerHTML).toBe('<b class="a">A</b>B');
   });
 });

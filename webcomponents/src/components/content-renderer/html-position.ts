@@ -1,6 +1,17 @@
 /** Elements whose content is text up to their end tag. */
 const TEXT_ELEMENTS = /^(?:style|script|textarea|title|xmp|iframe|noembed|noframes|plaintext)$/;
 
+/** Elements of a drawing or a formula that have HTML in them. */
+const HTML_IN_DRAWINGS = /^(?:foreignobject|desc|title|annotation-xml|mi|mo|mn|ms|mtext)$/;
+
+/** Tags of HTML that end the drawing they are in. */
+const ENDS_DRAWING =
+  /^(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var|\/p|\/br)$/;
+
+/** Attributes that a value can add to a tag: none has an address, or says what the tag does. */
+const ADDED_ATTRIBUTES =
+  /^\s*(?:(?:checked|selected|disabled|readonly|required|multiple|open|reversed|class|title|role|lang|dir|tabindex|placeholder|(?:aria|data)-[-\w]+)(?:="[^"<>]*")?(?:\s+|$))*$/i;
+
 export type Position =
   | 'text'
   /** After `<`, or in the name of a tag. */
@@ -25,8 +36,11 @@ export class HtmlPosition {
   name = '';
   /** Whether a form of the template is open. */
   isInForm = false;
-  /** How many `<svg>` and `<math>` are open, where no element has only text. */
-  #drawings = 0;
+  /**
+   * `drawing` for each open `<svg>` and `<math>`, in which no element has only text, and the name of
+   * each element in it that has HTML in it again.
+   */
+  #open: string[] = [];
   /** In a tag, whether an attribute has a name but no value yet, and whether a `/` came last. */
   #hasName = false;
   #isClosed = false;
@@ -124,7 +138,10 @@ export class HtmlPosition {
     } else if (isSpace || (character === '/' && this.name !== '')) {
       this.#startAttributes(character);
     } else {
-      this.name += character.toLowerCase();
+      // No name that counts is longer
+      if (this.name.length < 20) {
+        this.name += character.toLowerCase();
+      }
     }
   }
 
@@ -139,12 +156,26 @@ export class HtmlPosition {
     const isClosed = this.at === 'tag' && this.#isClosed;
     if (/^\/?form$/.test(name)) {
       this.isInForm = name === 'form';
-    } else if (/^(?:svg|math)$/.test(name) && !isClosed) {
-      this.#drawings += 1;
-    } else if (/^\/(?:svg|math)$/.test(name)) {
-      this.#drawings = Math.max(0, this.#drawings - 1);
     }
-    this.at = this.#drawings === 0 && TEXT_ELEMENTS.test(name) ? 'raw' : 'text';
+    const isDrawing = this.#open.at(-1) === 'drawing';
+    if (/^(?:svg|math)$/.test(name)) {
+      if (!isClosed) {
+        this.#open.push('drawing');
+      }
+    } else if (/^\/(?:svg|math)$/.test(name)) {
+      this.#open.splice(Math.max(0, this.#open.lastIndexOf('drawing')));
+    } else if (isDrawing && HTML_IN_DRAWINGS.test(name)) {
+      if (!isClosed) {
+        this.#open.push(name);
+      }
+    } else if (name === `/${this.#open.at(-1)}`) {
+      this.#open.pop();
+    } else if (isDrawing && ENDS_DRAWING.test(name)) {
+      while (this.#open.at(-1) === 'drawing') {
+        this.#open.pop();
+      }
+    }
+    this.at = !isDrawing && TEXT_ELEMENTS.test(name) ? 'raw' : 'text';
     this.#last = '';
     this.#isClosed = false;
   }
@@ -175,8 +206,7 @@ export function placeValue(
         ? escape(value, /["'<>]/g)
         : value.replaceAll('<', '');
     case 'tag':
-      // Whole attributes, such as `checked class="a"`
-      if (/^\s*(?:[-\w]+(?:="[^"<>]*")?(?:\s+|$))*$/.test(value)) {
+      if (ADDED_ATTRIBUTES.test(value)) {
         return value;
       }
       break;

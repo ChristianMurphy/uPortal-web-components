@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { PROTOTYPES, TEMPLATE_CONTEXT, TEMPLATES } from '../../../e2e/support/templates';
+import { startWork } from '../../lib/patience';
 import { axeViolations } from '../../test-support/axe';
 import { FetchStub, json, text } from '../../test-support/fetch-stub';
 import { cleanupFixtures, fixture } from '../../test-support/fixture';
@@ -321,6 +322,54 @@ describe('the styles and custom elements of a portlet', () => {
       expect(alertOf(element)).toBe('This content could not be loaded.');
     });
     expect(logged.mock.calls.map(String).join()).toContain('takes too long to read');
+  });
+
+  it('shows real markup after another portlet took all of the time', async () => {
+    const formats = Array.from({ length: 480 }, (_, index) => `<b a${index}>`).join('');
+    const start = performance.now();
+    await mount(`<p>${formats}${'<p>x'.repeat(5000)}`);
+    await vi.waitFor(() => {
+      expect(logged.mock.calls.map(String).join()).toContain('takes too long');
+    });
+    expect(performance.now() - start).toBeLessThan(5000);
+    const element = await mount('<p>Text</p>'.repeat(20));
+    await vi.waitFor(() => {
+      expect(content(element)).toContain('Text');
+    });
+  });
+
+  it.each([
+    // It is empty first, and that fails too
+    ['a portlet', 2, () => mount('<p>Text</p>'.repeat(20))],
+    [
+      'a widget',
+      1,
+      () =>
+        fixture<WidgetRenderer>(
+          `<content-widget-renderer template="${'{{a}}'.repeat(100)}<p>Text</p>"></content-widget-renderer>`,
+        ),
+    ],
+  ])('tries %s again when others used the time', async (_name, failures, show) => {
+    // Each look at the clock is 30 ms later, and before that others took all of the time
+    let ahead = 0;
+    const real = performance.now.bind(performance);
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => real() + ahead);
+    const checkTime = startWork();
+    ahead = 5000;
+    expect(checkTime).toThrow('too long');
+    now.mockImplementation(() => real() + (ahead += 30));
+    const element = await show();
+    await vi.waitFor(() => {
+      expect(alertOf(element)).toContain('could not be loaded');
+      expect(logged).toHaveBeenCalledTimes(failures);
+    });
+    now.mockRestore();
+    await vi.waitFor(
+      () => {
+        expect(content(element)).toContain('<p>Text</p>');
+      },
+      { timeout: 8000 },
+    );
   });
 
   it('leaves the style sheets of others in its root alone', async () => {

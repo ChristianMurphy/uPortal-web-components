@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { cleanCss } from './clean-css';
+import { startWork } from './patience';
 
 const BASE = `${location.origin}/news/css/news.css`;
 
 function cleaned(css: string, base = BASE): string {
-  return Array.from(cleanCss(css, base, '.box').cssRules, ({ cssText }) => cssText)
+  return Array.from(cleanCss(css, base, '.box', startWork()).cssRules, ({ cssText }) => cssText)
     .join(' ')
     .replaceAll(/\s+/g, ' ');
 }
@@ -165,7 +166,21 @@ describe('cleanCss', () => {
 
   it('reads brackets as a browser does', () => {
     const css = '.a\\{ { --b: "{"; } '.repeat(60) + 'a { --b: url({); } '.repeat(60);
-    expect(cleanCss(css, BASE, '.box').cssRules).toHaveLength(120);
+    expect(cleanCss(css, BASE, '.box', startWork()).cssRules).toHaveLength(120);
+  });
+
+  it('is fast with long selectors', () => {
+    const start = performance.now();
+    for (const part of ['a', 'a:b', '.a', ':is(a)', 'a,', '[a]']) {
+      cleaned(`${part.repeat(100_000 / part.length)}a { color: red; }`);
+    }
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
+  it('asks for each rule whether there is time', () => {
+    const checkTime = vi.fn();
+    cleanCss('a { } @media all { b { } i { } }', BASE, '.box', checkTime);
+    expect(checkTime).toHaveBeenCalledTimes(5);
   });
 
   it('is fast with long values', () => {
