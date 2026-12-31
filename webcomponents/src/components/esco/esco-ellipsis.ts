@@ -50,12 +50,12 @@ export class EscoEllipsis extends EscoElement {
     css`
       :host {
         height: 100%;
-        overflow: hidden;
       }
 
       .shown {
         display: -webkit-box;
         overflow: hidden;
+        overflow-wrap: anywhere;
         -webkit-box-orient: vertical;
       }
 
