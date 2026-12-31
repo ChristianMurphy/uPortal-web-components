@@ -49,8 +49,8 @@ For example an `example-component` would be loaded by adding
 ## Components
 
 - [Content Carousel](webcomponents/docs/content-carousel.md)
-- [Content Renderer](@uportal/content-renderer/README.md)
-- [Dashboard Carousel](@uportal/dashboard-carousel/README.md)
+- [Content Renderer](webcomponents/docs/content-renderer.md)
+- [Dashboard Carousel](webcomponents/docs/dashboard-carousel.md)
 - [ESCO Content Menu](webcomponents/docs/esco-content-menu.md)
 - [Eyebrow User Info](webcomponents/docs/eyebrow-user-info.md)
 - [Grid Carousel](@uportal/grid-carousel/README.md)
@@ -58,7 +58,7 @@ For example an `example-component` would be loaded by adding
 - [User Profile Menu](webcomponents/docs/user-profile-menu.md)
 - [Waffle Menu](webcomponents/docs/waffle-menu.md)
 
-Most of them are in [webcomponents](webcomponents/README.md), and need no other script on the
+All but Grid Carousel are in [webcomponents](webcomponents/README.md), and need no other script on the
 page.
 
 Version 2.0.0 removed `api-template-vue`. Sites that use it stay on 1.40 or supply their own.

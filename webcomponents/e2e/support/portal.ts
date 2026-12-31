@@ -12,10 +12,17 @@ export const REGISTRY = '/uPortal/api/v4-3/dlm/portletRegistry.json';
 export const LAYOUT = '/uPortal/api/v4-3/dlm/layout.json';
 export const FAVORITES = '/uPortal/api/layout';
 
+/** The packages whose file has another name. */
+const LEGACY_PACKAGES: Readonly<Record<string, string>> = {
+  esco: 'esco-content-menu',
+  dashboard: 'dashboard-carousel',
+  content: 'content-renderer',
+};
+
 /** The script tags of a page that shows a component, for each build. */
 const SCRIPTS: Record<ComponentBuild, (bundle: string) => string> = {
   legacy: (bundle) => {
-    const directory = bundle === 'esco' ? 'esco-content-menu' : bundle;
+    const directory = LEGACY_PACKAGES[bundle] ?? bundle;
     return `<script src="/legacy/vue/dist/vue.min.js"></script>
             <script src="/legacy/${directory}/dist/${bundle}.min.js" defer></script>`;
   },

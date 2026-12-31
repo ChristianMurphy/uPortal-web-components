@@ -1,3 +1,4 @@
+import { withDashboard } from './support/dashboard';
 import { withPortlets } from './support/esco';
 import { REGISTRY } from './support/portal';
 import { expect, test } from './support/test';
@@ -10,6 +11,11 @@ for (const [bundle, html] of [
   ['esco', '<esco-content-grid></esco-content-grid>'],
   ['user-profile-menu', '<user-profile-menu></user-profile-menu>'],
   ['eyebrow-user-info', '<eyebrow-user-info display-name="Sam"></eyebrow-user-info>'],
+  ['dashboard', '<dashboard-content-grid></dashboard-content-grid>'],
+  [
+    'content',
+    `<content-portlet-renderer portlet-html-url="/news.html"></content-portlet-renderer>`,
+  ],
   ['sidebar-nav', `<sidebar-nav link-data-url="${LINKS}"></sidebar-nav>`],
 ] as const) {
   for (const [name, attributes] of [
@@ -19,7 +25,10 @@ for (const [bundle, html] of [
     test(`${bundle}.js works as a ${name}, also twice`, async ({ page, portal }) => {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      withPortlets(portal).on('GET', LINKS, { json: { topics: [{ title: 'Staff', links: [] }] } });
+      withPortlets(portal);
+      withDashboard(portal)
+        .on('GET', '/news.html', { contentType: 'text/html', body: '<a href="/news">News</a>' })
+        .on('GET', LINKS, { json: { topics: [{ title: 'Staff', links: [] }] } });
       await portal.open({
         html: `<div style="padding: 20px; background: #333">${html}</div>`,
         bundle,

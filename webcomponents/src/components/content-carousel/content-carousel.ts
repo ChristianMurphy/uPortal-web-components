@@ -69,7 +69,8 @@ function isSource(type: string): type is SourceType {
 
 /**
  * `<content-carousel>`: the portlets of a registry address, the items of an RSS feed or the
- * element's own children, as slides. Slots `header` and `empty`.
+ * element's own children, as slides. Slots `header` and `empty`. It dispatches `slide-change` with
+ * the number of the slide at the start, counted from 0, when that is another one.
  */
 export class ContentCarousel extends LitElement {
   static override properties = {
@@ -108,6 +109,7 @@ export class ContentCarousel extends LitElement {
   #isAtStart = false;
   /** How many slides there were at the last try. */
   #triedWith = 0;
+  #reported = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
   #timerSpeed: number | undefined;
 
@@ -176,6 +178,11 @@ export class ContentCarousel extends LitElement {
       // The page's own slides can come one by one, but not after the user has moved them
       const isAll = this.#sourceType !== 'passthrough' || this.#slider.count > initialSlide;
       this.#isAtStart = isThere && isAll;
+    }
+    const { index } = this.#slider.state;
+    if (index !== this.#reported) {
+      this.#reported = index;
+      this.dispatchEvent(new CustomEvent('slide-change', { detail: index }));
     }
     if (this.announcement && this.#slider.count === 0) {
       this.announcement = '';
@@ -393,6 +400,11 @@ export class ContentCarousel extends LitElement {
       return Math.max(index - step, 0);
     }
     return infinite ? (loops ? Math.floor(last / step) * step : last) : undefined;
+  }
+
+  /** Moves to a slide, counted from 0. */
+  goTo(index: number): void {
+    this.#move(index);
   }
 
   #move(index: number | undefined, direction?: Direction): void {

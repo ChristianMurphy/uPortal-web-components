@@ -4,8 +4,8 @@ The packages are in two groups, each with one version of its own.
 
 ## The components in webcomponents
 
-These are `waffle-menu`, `content-carousel`, `esco-content-menu`, `user-profile-menu`, `eyebrow-user-info` and
-`sidebar-nav`. They need the version of Node.js that [their package.json](../../../webcomponents/package.json) names.
+These are `waffle-menu`, `content-carousel`, `esco-content-menu`, `user-profile-menu`, `eyebrow-user-info`,
+`sidebar-nav`, `content-renderer` and `dashboard-carousel`. They need the version of Node.js that [their package.json](../../../webcomponents/package.json) names.
 
 1. Set `version` in _webcomponents/package.json_ and update _CHANGELOG.md_
 2. In _webcomponents_: `npm ci && npm run build && npm run package`

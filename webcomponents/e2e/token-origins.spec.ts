@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { layoutWith, permissions, PORTLETS, TOKEN_WITH_ORGANIZATIONS } from './support/esco';
+import { card, layoutOf } from './support/layout';
 import { TOKEN, USER_INFO, type Answer, type Portal } from './support/portal';
 import { expect, test } from './support/test';
 
@@ -54,6 +55,34 @@ for (const [name, attribute, token] of [
       expect(await authorizations(portal, '/items')).toEqual(expected);
     });
   }
+
+  test(`dashboard-carousel and the portlets in it: ${name}`, async ({ page, portal }) => {
+    const layout = layoutOf({
+      One: [
+        card('news', 'News', { url: `${API}/news.html` }),
+        card('widget', 'Widget', {
+          widgetTemplate: 'I am {{content.a}}',
+          widgetURL: `${API}/a.json`,
+        }),
+      ],
+    });
+    const body = '<p>All the news</p><form action="/a"><input name="b"></form>';
+    portal
+      .on('GET', '/layout', forOtherOrigins({ json: layout }))
+      .on('GET', '/a.json', forOtherOrigins({ json: { a: 'a widget' } }))
+      .on('GET', '/news.html', forOtherOrigins({ contentType: 'text/html', body }));
+    await portal.open({
+      html: `<dashboard-carousel layout-api-url="${API}/layout" content-origins="${API}" ${attribute}></dashboard-carousel>`,
+      bundle: 'dashboard',
+    });
+    await expect(page.getByText('All the news')).toBeVisible();
+    await expect(page.getByText('I am a widget')).toBeVisible();
+    // A form of another origin could ask for a password
+    await expect(page.locator('dashboard-carousel form')).toHaveCount(0);
+    for (const path of ['/layout', '/news.html', '/a.json']) {
+      expect(await authorizations(portal, path)).toEqual(expected);
+    }
+  });
 
   test(`esco-hamburger-menu and the cards in it: ${name}`, async ({ page, portal }) => {
     portal

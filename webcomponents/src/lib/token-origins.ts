@@ -2,15 +2,16 @@ import { parseUrl } from './parse-url';
 
 const reported = new Set<string>();
 
-/** Whether an entry of `token-origins` is an https origin as `location.origin` would write it. */
-function isOrigin(entry: string): boolean {
+/** Whether an entry of an attribute is an https origin as `location.origin` would write it. */
+function isOrigin(entry: string, attribute: string): boolean {
   const url = parseUrl(entry);
   if (url?.protocol === 'https:' && url.origin === entry && !entry.includes('*')) {
     return true;
   }
-  if (!reported.has(entry)) {
-    reported.add(entry);
-    console.error(`token-origins: "${entry}" is not an origin such as https://api.example.edu`);
+  const report = `${attribute}: "${entry}"`;
+  if (!reported.has(report)) {
+    reported.add(report);
+    console.error(`${report} is not an origin such as https://api.example.edu`);
   }
   return false;
 }
@@ -27,12 +28,13 @@ function pageOrigin(): string {
 }
 
 /**
- * Whether a request may carry the user's ID token: to the page's own origin, and to the https
- * origins that the page names in `token-origins`, separated by spaces. An address with a user name
- * or password never gets one.
+ * Whether an address is of the page's own origin, or of one of the https origins in an attribute,
+ * which are separated by spaces. An address with a user name or password is of none.
  */
-export function mayReceiveToken(url: string, tokenOrigins = ''): boolean {
-  const allowed = tokenOrigins.split(/\s+/).filter((entry) => entry !== '' && isOrigin(entry));
+export function isListedOrigin(url: string, origins: string, attribute: string): boolean {
+  const allowed = origins
+    .split(/\s+/)
+    .filter((entry) => entry !== '' && isOrigin(entry, attribute));
   // The base that fetch uses
   const address = parseUrl(url, document.baseURI);
   if (address === undefined) {
@@ -46,4 +48,12 @@ export function mayReceiveToken(url: string, tokenOrigins = ''): boolean {
     origin !== 'null' &&
     (origin === pageOrigin() || allowed.includes(origin))
   );
+}
+
+/**
+ * Whether a request may carry the user's ID token: to the page's own origin, and to those that the
+ * page names in `token-origins`.
+ */
+export function mayReceiveToken(url: string, tokenOrigins = ''): boolean {
+  return isListedOrigin(url, tokenOrigins, 'token-origins');
 }

@@ -11,6 +11,14 @@ const PACKAGES = {
   },
   'user-profile-menu': { description: 'A menu under the name of the user for uPortal' },
   'eyebrow-user-info': { description: 'The user in the page header for uPortal' },
+  'content-renderer': {
+    file: 'content',
+    description: 'The markup of a portlet and a widget from a template for uPortal',
+  },
+  'dashboard-carousel': {
+    file: 'dashboard',
+    description: 'The portlets of a region of the layout, in a carousel or a grid, for uPortal',
+  },
   'sidebar-nav': { description: 'Topics with links for uPortal' },
 };
 
@@ -18,6 +26,12 @@ const root = join(import.meta.dirname, '..');
 const dist = join(root, 'build', 'dist');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const repository = 'https://github.com/uPortal-Project/uPortal-web-components';
+
+/** Libraries whose package names its license but does not contain it. */
+const NO_FILE = {
+  '@handlebars/parser':
+    'The package names the ISC license and has no license file. Its source and authors:\nhttps://github.com/handlebars-lang/handlebars-parser',
+};
 
 /** The libraries with code in a file, by its source map. */
 function librariesIn(map) {
@@ -33,10 +47,10 @@ function licenseOf(library) {
   const directory = join(root, 'node_modules', library);
   const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
   const file = readdirSync(directory).find((name) => /^licen[cs]e/i.test(name));
-  if (file === undefined) {
+  const text = file ? readFileSync(join(directory, file), 'utf8').trim() : NO_FILE[library];
+  if (text === undefined) {
     throw new Error(`${library} has no license file`);
   }
-  const text = readFileSync(join(directory, file), 'utf8').trim();
   return `${library} ${manifest.version} (${manifest.license})\n\n${text}\n`;
 }
 

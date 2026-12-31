@@ -5,6 +5,7 @@
  */
 
 import { isObject, type JsonObject } from './guards';
+import { mayShowContent } from './content-origins';
 import { mayReceiveToken } from './token-origins';
 
 /** Why a request failed: the user is not signed in (any more), or anything else. */
@@ -90,17 +91,26 @@ export interface UserRequest {
   readonly userInfoUrl: string | undefined;
   /** The other origins that may have the ID token; a request to any other goes without it. */
   readonly tokenOrigins?: string;
+  /** The other origins that may give content; without it, any may. */
+  readonly contentOrigins?: string;
   readonly method?: 'GET' | 'POST';
   readonly signal?: AbortSignal;
 }
 
+function checkOrigin(address: string, contentOrigins: string | undefined): void {
+  if (contentOrigins !== undefined && !mayShowContent(address, contentOrigins)) {
+    throw new PortalError('failed', `${address} is not an address that content-origins allows`);
+  }
+}
+
 async function sendAsUser(
-  { url, userInfoUrl, tokenOrigins, method = 'GET', signal }: UserRequest,
+  { url, userInfoUrl, tokenOrigins, contentOrigins, method = 'GET', signal }: UserRequest,
   type?: string,
 ) {
   const headers: Record<string, string> = {};
   // Resolved once: the base of the page can change while the token is on its way
   const address = new URL(url, document.baseURI).href;
+  checkOrigin(address, contentOrigins);
   const withToken = userInfoUrl !== undefined && mayReceiveToken(address, tokenOrigins);
   if (type !== undefined && (withToken || method === 'POST')) {
     headers['Content-Type'] = type;
@@ -108,18 +118,36 @@ async function sendAsUser(
   if (withToken) {
     headers['Authorization'] = `Bearer ${await fetchToken(userInfoUrl)}`;
   }
-  return send(address, {
+  const response = await send(address, {
     method,
     headers,
     credentials: 'same-origin',
     ...(signal === undefined ? {} : { signal }),
   });
+  // An address of the portal can redirect to another origin
+  checkOrigin(response.url || address, contentOrigins);
+  return response;
 }
 
 /** The JSON answer to a request sent as the user. */
 export async function fetchJson(request: UserRequest): Promise<unknown> {
   const type = request.method === 'POST' ? 'application/json' : 'application/jwt';
   return (await sendAsUser(request, type)).json();
+}
+
+export interface Content {
+  readonly text: string;
+  /** Whether it came from the page's own origin, also after a redirect. */
+  readonly isOwn: boolean;
+}
+
+/** Content to show on the page, from its own origin or one that `contentOrigins` allows. */
+export async function fetchContent({
+  contentOrigins = '',
+  ...request
+}: UserRequest): Promise<Content> {
+  const response = await sendAsUser({ ...request, contentOrigins }, 'application/jwt');
+  return { text: await response.text(), isOwn: mayShowContent(response.url || request.url) };
 }
 
 /** The text answer to a request sent as the user. */

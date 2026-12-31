@@ -11,6 +11,8 @@ const names = [
   'user-profile-menu',
   'eyebrow-user-info',
   'sidebar-nav',
+  'content',
+  'dashboard',
 ];
 rmSync(join(root, 'build', 'dist'), { recursive: true, force: true });
 

@@ -39,7 +39,7 @@
     "format:html": "prettier --write \"**/*.html\"",
     "format:css": "prettier --write \"**/*.scss\"",
     "lint": "npm-run-all lint:*",
-    "lint:js": "eslint --ext vue .",
+    "lint:js": "eslint --no-error-on-unmatched-pattern --ext vue .",
     "lint:ts": "tslint -c tslint.json \"**/*.ts\"",
     "lint:css": "stylelint \"**/*.{css,scss,vue}\"",
     "lint:md": "remark --frail \"*.md\" \"docs/**/*.md\" \"@uportal/*/*.md\"",

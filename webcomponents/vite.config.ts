@@ -9,6 +9,8 @@ const entries: Readonly<Record<string, string>> = {
   'waffle-menu': 'src/components/waffle-menu/waffle-menu.ts',
   'content-carousel': 'src/components/content-carousel/content-carousel.ts',
   esco: 'src/components/esco/index.ts',
+  dashboard: 'src/components/dashboard/index.ts',
+  content: 'src/components/content-renderer/index.ts',
   'user-profile-menu': 'src/components/user-menu/user-profile-menu.ts',
   'eyebrow-user-info': 'src/components/user-menu/eyebrow-user-info.ts',
   'sidebar-nav': 'src/components/sidebar-nav/sidebar-nav.ts',

@@ -3,12 +3,10 @@
  * Gradle.
  */
 
-include '@uportal:content-renderer'
-include '@uportal:dashboard-carousel'
 include '@uportal:grid-carousel'
 
 // The components in webcomponents, after 'npm run package' there has made their packages
-['content-carousel', 'esco-content-menu', 'eyebrow-user-info', 'sidebar-nav', 'user-profile-menu', 'waffle-menu'].each {
+['content-carousel', 'content-renderer', 'dashboard-carousel', 'esco-content-menu', 'eyebrow-user-info', 'sidebar-nav', 'user-profile-menu', 'waffle-menu'].each {
     def directory = file("webcomponents/build/packages/${it}")
     if (directory.exists()) {
         include "@uportal:${it}"

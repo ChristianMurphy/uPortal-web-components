@@ -10,6 +10,8 @@ test('the components work without the newer functions of browsers', async ({ pag
       [AbortSignal, 'timeout'],
       [URL, 'canParse'],
       [URL, 'parse'],
+      [globalThis, 'Sanitizer'],
+      [Element.prototype, 'setHTML'],
       [Promise, 'withResolvers'],
       [Promise, 'try'],
       [Object, 'groupBy'],
@@ -34,6 +36,7 @@ test('the components work without the newer functions of browsers', async ({ pag
     'user-profile-menu',
     'eyebrow-user-info',
     'sidebar-nav',
+    'content',
   ];
   portal.on('GET', '/links.json', { json: { topics: [{ title: 'Students', links: [] }] } });
   await portal.open({
@@ -42,7 +45,8 @@ test('the components work without the newer functions of browsers', async ({ pag
         slick-options='{"slidesToShow": 2}'></content-carousel>${DASHBOARD}
       <user-profile-menu style="background: #333"></user-profile-menu>
       <eyebrow-user-info display-name="Kim Teacher"></eyebrow-user-info>
-      <sidebar-nav link-data-url="/links.json"></sidebar-nav>`,
+      <sidebar-nav link-data-url="/links.json"></sidebar-nav>
+      <content-widget-renderer template="Hello {{config.name}}" config='{"name": "Lee"}'></content-widget-renderer>`,
     bundle: 'esco',
     scripts: files.map((file) => `<script type="module" src="/dist/${file}.js"></script>`).join(''),
   });
@@ -53,5 +57,6 @@ test('the components work without the newer functions of browsers', async ({ pag
   await expect(page.getByRole('button', { name: 'Sam Student' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Kim Teacher' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Students' })).toBeVisible();
+  await expect(page.getByText('Hello Lee')).toBeVisible();
   expect(errors).toEqual([]);
 });

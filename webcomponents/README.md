@@ -4,14 +4,16 @@ Components for portal pages, written with Lit and TypeScript. They
 replace the Vue 2 packages of the same names, up to version 1.40, and keep their elements, attributes,
 slots, events and CSS variables.
 
-| Package and file                    | Elements                                                | Behavior                                               |
-| ----------------------------------- | ------------------------------------------------------- | ------------------------------------------------------ |
-| `waffle-menu`                       | `waffle-menu`                                           | [docs/waffle-menu.md](docs/waffle-menu.md)             |
-| `content-carousel`                  | `content-carousel`                                      | [docs/content-carousel.md](docs/content-carousel.md)   |
-| `esco-content-menu`, file `esco.js` | `esco-content-menu`, `esco-content-grid` and eight more | [docs/esco-content-menu.md](docs/esco-content-menu.md) |
-| `user-profile-menu`                 | `user-profile-menu`                                     | [docs/user-profile-menu.md](docs/user-profile-menu.md) |
-| `eyebrow-user-info`                 | `eyebrow-user-info`                                     | [docs/eyebrow-user-info.md](docs/eyebrow-user-info.md) |
-| `sidebar-nav`                       | `sidebar-nav`                                           | [docs/sidebar-nav.md](docs/sidebar-nav.md)             |
+| Package and file                          | Elements                                                | Behavior                                                 |
+| ----------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------- |
+| `waffle-menu`                             | `waffle-menu`                                           | [docs/waffle-menu.md](docs/waffle-menu.md)               |
+| `content-carousel`                        | `content-carousel`                                      | [docs/content-carousel.md](docs/content-carousel.md)     |
+| `esco-content-menu`, file `esco.js`       | `esco-content-menu`, `esco-content-grid` and eight more | [docs/esco-content-menu.md](docs/esco-content-menu.md)   |
+| `user-profile-menu`                       | `user-profile-menu`                                     | [docs/user-profile-menu.md](docs/user-profile-menu.md)   |
+| `eyebrow-user-info`                       | `eyebrow-user-info`                                     | [docs/eyebrow-user-info.md](docs/eyebrow-user-info.md)   |
+| `sidebar-nav`                             | `sidebar-nav`                                           | [docs/sidebar-nav.md](docs/sidebar-nav.md)               |
+| `content-renderer`, file `content.js`     | `content-portlet-renderer`, `content-widget-renderer`   | [docs/content-renderer.md](docs/content-renderer.md)     |
+| `dashboard-carousel`, file `dashboard.js` | `dashboard-carousel`, `dashboard-content-grid`          | [docs/dashboard-carousel.md](docs/dashboard-carousel.md) |
 
 Each file defines its elements when it loads and needs nothing before it: no Vue, no font and no
 style sheet. Load it as a module:

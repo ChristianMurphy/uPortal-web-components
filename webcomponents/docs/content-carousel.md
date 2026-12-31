@@ -26,7 +26,8 @@ results found"). `type="passthrough"` shows the element's children, one slide ea
 classes `slick-item`, `has-image`, `has-title` and `has-description`, and with `slick-image`,
 `slick-title` and `slick-item-description` inside, looks like the other types' cards.
 
-It dispatches no events.
+It dispatches `slide-change` when another slide is at the start, with its number in `detail`, counted from 0.
+The method `goTo(number)` moves to a slide.
 
 ### slick-options
 
@@ -90,6 +91,7 @@ fields need them. Buttons at an end that do nothing have `aria-disabled`.
 - The slides are a row that the browser scrolls. An infinite carousel goes around in both directions, with
   each slide there once for a screen reader. A mouse can drag the row and a finger can swipe it.
 - Fixed: `slidesToScroll` sets how many slides the arrows and dots move by.
+- New: the event `slide-change` and the method `goTo`.
 - `slick-options` can be left out. The default is one slide at a time.
 - Without `responsive` options, it shows fewer slides than `slidesToShow` where one would be narrower
   than about 100 pixels, as on a phone.

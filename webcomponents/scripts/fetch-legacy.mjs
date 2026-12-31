@@ -51,6 +51,18 @@ const PACKAGES = [
     integrity:
       'sha512-0DaXRB8MWakBKJ1RlOqfpELm1TAKocFcKBEf9g3GB5qMOSyjb2IwXQQiewC3EVLy47IJtQ2oBMro1oxASaE2EQ==',
   },
+  {
+    name: '@uportal/dashboard-carousel',
+    version: '1.40.1',
+    integrity:
+      'sha512-1kPP5cJoToJKiqwnruLbfeV1MqDwLP9xKmHPugE9gh6GJlSSOUW7LwESMNKERzvUJ+3jXS3Zx+ebgwT5LGhErQ==',
+  },
+  {
+    name: '@uportal/content-renderer',
+    version: '1.40.1',
+    integrity:
+      'sha512-h4vhTUn2O3jjGnIxhy4RvAeEssEL6OTLXpn6LQtozuCe8yR6lS83u8I36BDhpkNU7man8GuUi96zqeFoypSrzA==',
+  },
 ];
 
 const target = join(import.meta.dirname, '..', 'build', 'legacy');
