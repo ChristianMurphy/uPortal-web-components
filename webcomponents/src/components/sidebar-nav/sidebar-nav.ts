@@ -15,13 +15,16 @@ interface Topic {
   readonly links: readonly { readonly title: string; readonly href: string | undefined }[];
 }
 
-const PROPERTIES = { linkDataUrl: text('link-data-url') };
+const PROPERTIES = { linkDataUrl: text('link-data-url'), label: text('label') };
 
 const catalog = new Catalog({
   en: { ...STATUS_TEXTS.en, label: 'Links', empty: 'There are no links here.' },
   fr: { ...STATUS_TEXTS.fr, label: 'Liens', empty: 'Il n’y a pas de lien ici.' },
   es: { ...STATUS_TEXTS.es, label: 'Enlaces', empty: 'No hay enlaces aquí.' },
 });
+
+/** A title, which can be a number in the file. */
+const titleIn = (value: unknown) => textIn(typeof value === 'number' ? String(value) : value);
 
 /** The topics of a JSON file of the site. It is read without the user's ID token. */
 async function loadTopics(
@@ -35,12 +38,12 @@ async function loadTopics(
   return listIn(body['topics'])
     .filter(isObject)
     .map((topic) => ({
-      title: textIn(topic['title']) ?? '',
+      title: titleIn(topic['title']) ?? '',
       links: listIn(topic['links'])
         .filter(isObject)
         .map((link) => {
           const href = safeUrl(textIn(link['url']));
-          return { title: textIn(link['title']) ?? href ?? '', href };
+          return { title: titleIn(link['title']) ?? href ?? '', href };
         }),
     }));
 }
@@ -50,6 +53,8 @@ export class SidebarNav extends LitElement {
   static override properties = { ...PROPERTIES, open: { state: true } };
 
   declare linkDataUrl: string;
+  /** The name of the navigation, for a page with more than one. */
+  declare label: string;
   /** The numbers of the open topics. */
   declare private open: ReadonlySet<number>;
 
@@ -180,7 +185,11 @@ export class SidebarNav extends LitElement {
     }
     const isLoading = data === undefined && problem === undefined;
     const isEmpty = data?.length === 0;
-    return html`<nav aria-label=${catalog.text('label')} tabindex="-1" data-retry-focus>
+    return html`<nav
+      aria-label=${this.label || catalog.text('label')}
+      tabindex="-1"
+      data-retry-focus
+    >
       ${statusNotice(isLoading ? catalog.text('status.loading') : isEmpty ? catalog.text('empty') : '')}
       ${
         problem === undefined
@@ -209,7 +218,7 @@ export class SidebarNav extends LitElement {
           this.open = open;
         }}
       >
-        <span>${title}</span>${icons.chevronDown}
+        <span>${title || catalog.text('label')}</span>${icons.chevronDown}
       </button>
       <div id="topic-${index}" class="content ${isOpen ? 'open' : ''}">
         <ul role="list">

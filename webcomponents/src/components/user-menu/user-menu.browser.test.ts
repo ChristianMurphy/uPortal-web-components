@@ -93,6 +93,77 @@ describe('user-profile-menu', () => {
   });
 });
 
+describe('user-profile-menu in a page', () => {
+  const mount = async (css: string, claims: object = { name: 'Sam' }) => {
+    answer(claims);
+    const container = document.createElement('header');
+    container.className = 'portal header';
+    container.innerHTML = `<style>.portal.header a:not(.x) { color: #fff; text-decoration: underline }
+      ${css}</style><user-profile-menu>
+        <a href="/a" id="plain">Account</a>
+        <button class="list-group-item list-group-item-action" id="item">Chat</button>
+        <p slot="footer"><a href="/out" id="out">Out</a></p></user-profile-menu>`;
+    document.body.append(container);
+    const element = container.querySelector('user-profile-menu')!;
+    await element.updateComplete;
+    button(element).click();
+    await element.updateComplete;
+    const styleOf = (selector: string) => getComputedStyle(container.querySelector(selector)!);
+    return { container, element, styleOf };
+  };
+
+  it('has links in its own colors in a header with white ones', async () => {
+    const { container, element, styleOf } = await mount('');
+    for (const id of ['#plain', '#out']) {
+      expect(styleOf(id).color).toBe('rgb(73, 80, 87)');
+      expect(styleOf(id).textDecorationLine).toBe('none');
+    }
+    expect(styleOf('#item').textAlign).toBe('start');
+    expect(styleOf('#item').fontSize).toBe(getComputedStyle(inside(element, '#menu')!).fontSize);
+    container.remove();
+  });
+
+  it('follows the CSS variables of the site', async () => {
+    const { container, element, styleOf } = await mount(`.portal {
+      --up-rem-scale: 2;
+      --user-profile-menu-fg-color: rgb(1, 2, 3);
+      --user-profile-trigger-bg-color-active: rgb(4, 5, 6);
+      --user-profile-dropdown-right-position: 11px;
+      --user-profile-dropdown-z-position: 77;
+    }`);
+    expect(styleOf('#plain').color).toBe('rgb(1, 2, 3)');
+    expect(getComputedStyle(button(element)).backgroundColor).toBe('rgb(4, 5, 6)');
+    const menu = getComputedStyle(inside(element, '#menu')!);
+    expect([menu.right, menu.zIndex, menu.fontSize]).toEqual(['11px', '77', '32px']);
+    container.remove();
+  });
+
+  it('prefers the picture of the claim image', async () => {
+    const claims = { name: 'Sam', image: `${PICTURE}#1`, picture: `${PICTURE}#2` };
+    const { container, element } = await mount('', claims);
+    await vi.waitFor(() => {
+      expect(inside(element, 'img')?.getAttribute('src')).toBe(`${PICTURE}#1`);
+    });
+    container.remove();
+  });
+
+  it('notices a slot that changes, also after it was away', async () => {
+    const { container, element } = await mount('');
+    element.remove();
+    element.querySelector('p')!.slot = 'header';
+    container.append(element);
+    await vi.waitFor(() => {
+      expect(inside(element, '.profile-dropdown-header')).not.toBeNull();
+    });
+    element.querySelector('p')!.slot = 'footer';
+    await vi.waitFor(() => {
+      expect(inside(element, '.profile-dropdown-header')).toBeNull();
+      expect(inside(element, '.profile-dropdown-footer')).not.toBeNull();
+    });
+    container.remove();
+  });
+});
+
 describe('eyebrow-user-info', () => {
   const mount = (attributes: string) =>
     fixture<EyebrowUserInfo>(
@@ -134,6 +205,12 @@ describe('eyebrow-user-info', () => {
     await userEvent.keyboard('{Escape}');
     expect(inside(element, '#menu')).toBeNull();
     expect(element.shadowRoot!.activeElement).toBe(button(element));
+    // A closed menu leaves the focus alone
+    const field = document.createElement('input');
+    element.after(field);
+    field.focus();
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(field);
   });
 
   it('stays open when what is around it gets the focus, and closes for the rest', async () => {

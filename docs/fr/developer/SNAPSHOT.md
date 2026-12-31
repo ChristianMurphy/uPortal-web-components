@@ -39,6 +39,9 @@ WebJars et installez-les dans le référentiel Maven Local.
 Utilisez les commandes suivantes pour construire tous les composants dans uPortal-web-components et les package/installer
 comme `-SNAPSHOT` WebJars dans Maven Local.
 
+Les paquets de _webcomponents_ demandent une version de Node.js plus récente, indiquée dans son _package.json_ :
+changez de version avant la deuxième commande.
+
 ```bash
 npm run build
 (cd webcomponents && npm ci && npm run build && npm run package)

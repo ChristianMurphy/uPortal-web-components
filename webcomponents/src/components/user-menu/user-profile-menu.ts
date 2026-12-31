@@ -22,18 +22,17 @@ const catalog = new Catalog({
   es: { menu: 'Menú de usuario' },
 });
 
-/**
- * Links that the page puts into the menu, as the Bootstrap list in the README. The page may have no
- * Bootstrap of its own.
- */
-const ITEM = 'user-profile-menu .list-group-item';
+/** Outweighs the rules of a page header for its links, which are often white. */
+const MENU = 'user-profile-menu:not(#_)';
+/** Links that the page puts into the menu as a Bootstrap list. It may have no Bootstrap of its own. */
+const ITEM = `${MENU} .list-group-item`;
 const PAGE_RULES = `
-  user-profile-menu a {
+  ${MENU} a {
     color: var(--user-profile-menu-fg-color, #495057);
     text-decoration: none;
   }
 
-  user-profile-menu .list-group {
+  ${MENU} .list-group {
     display: flex;
     flex-direction: column;
     margin: 0;
@@ -42,7 +41,11 @@ const PAGE_RULES = `
 
   ${ITEM} {
     display: block;
+    box-sizing: border-box;
+    width: 100%;
     margin: 0;
+    font: inherit;
+    text-align: inherit;
     padding: 0.75em 1.25em;
     color: var(--user-profile-dropdown-item-fg-color, #000);
     background-color: var(--user-profile-dropdown-item-bg-color, #fff);

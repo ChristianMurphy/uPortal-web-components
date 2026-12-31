@@ -67,18 +67,24 @@ describe('sidebar-nav', () => {
             { url: '/untitled' },
             5,
           ),
-          { title: 7 },
+          { title: 2024 },
+          {},
           null,
         ],
       }),
     );
     const element = await mount();
-    await loaded(element);
-    expect(titles(element)).toEqual(['<b>Bold</b>', '']);
+    await loaded(element, 3);
+    expect(titles(element)).toEqual(['<b>Bold</b>', '2024', 'Links']);
     expect(all(element, 'a').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Bad', null],
       ['/untitled', '/untitled'],
     ]);
+  });
+
+  it('has a name of its own, for a page with two', async () => {
+    const element = await mount('link-data-url="/links.json" label="Staff links"');
+    expect(all(element, 'nav')[0]!.ariaLabel).toBe('Staff links');
   });
 
   it('says that there is nothing', async () => {

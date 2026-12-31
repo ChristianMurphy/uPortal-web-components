@@ -48,6 +48,10 @@ for (const [name, { file = name, description }] of Object.entries(PACKAGES)) {
     copyFileSync(join(dist, `${file}.js`), join(directory, 'dist', target));
   }
   copyFileSync(join(dist, `${file}.js.map`), join(directory, 'dist', `${file}.js.map`));
+  if (name === 'content-carousel') {
+    // Pages written for version 1 load it
+    writeFileSync(join(directory, 'dist', 'slick-theme.css'), '/* No longer needed */\n');
+  }
   copyFileSync(join(root, '..', 'LICENSE'), join(directory, 'LICENSE'));
   // The pages of the other packages are not in this one
   const readme = readFileSync(join(root, 'docs', `${name}.md`), 'utf8').replaceAll(

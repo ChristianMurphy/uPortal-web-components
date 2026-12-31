@@ -85,7 +85,8 @@ fields need them. Buttons at an end that do nothing have `aria-disabled`.
 
 ## Changes in version 2
 
-- One file without Vue or jQuery. It can be a module or a plain script, and needs no style sheet.
+- One file without Vue or jQuery. It can be a module or a plain script, and needs no style sheet. The
+  package still has an empty `dist/slick-theme.css` for the pages that load it.
 - The slides are a row that the browser scrolls. An infinite carousel goes around in both directions, with
   each slide there once for a screen reader. A mouse can drag the row and a finger can swipe it.
 - Fixed: `slidesToScroll` sets how many slides the arrows and dots move by.

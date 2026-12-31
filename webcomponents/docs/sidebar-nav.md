@@ -6,9 +6,10 @@ Topics with links, from a JSON file of the site. Each topic opens and closes by 
 <sidebar-nav link-data-url="/links.json"></sidebar-nav>
 ```
 
-## Attribute
+## Attributes
 
 `link-data-url` (required) is the address of the file. It is also the property `linkDataUrl`.
+`label` names the navigation for screen readers, in place of "Links", on a page with more than one.
 
 ```json
 {
@@ -46,7 +47,7 @@ Tab goes through the topics and the links of the open ones. Enter or Space opens
 - Each topic is a button that tells a screen reader whether it is open. The links of a closed topic are not
   in the way of the keyboard.
 - An open topic is as tall as its links.
-- It is a navigation landmark with the name "Links".
+- It is a navigation landmark with the name "Links", or the one in the new attribute `label`.
 - Messages for the states above.
 - For users who want less motion the topics open at once.
 - A `link-data-url` that a script changes is read again.

@@ -1,7 +1,7 @@
 # uPortal's site web components
 
 Components for portal pages, written with Lit and TypeScript. They
-replace the Vue 2 packages of the same names in `@uportal/`, and keep their elements, attributes,
+replace the Vue 2 packages of the same names, up to version 1.40, and keep their elements, attributes,
 slots, events and CSS variables.
 
 | Package and file                    | Elements                                                | Behavior                                               |
@@ -59,4 +59,5 @@ A component takes the language from `<html lang>`.
 `npm run package` makes one npm package for each file in `build/packages`, with the version in
 `package.json`. Each has the file under two names, `dist/<file>.js` and `dist/<file>.min.js`, because pages
 written for the Vue 2 packages use either; the two are the same. It has the licenses of the libraries in
-the file as well. The packages are published from there, all with one version.
+the file as well. The packages are published from there, all with one version;
+the steps are in [RELEASE.md](../docs/en/developer/RELEASE.md).

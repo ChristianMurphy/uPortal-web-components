@@ -11,7 +11,18 @@ export class ResourceController<TRequest extends object, TData> {
   #requested: string | undefined;
 
   constructor(host: ReactiveControllerHost & EventTarget, load: Load<TRequest, TData>) {
-    this.#actor = new ActorController(host, createResourceMachine(load));
+    const logged: Load<TRequest, TData> = async (request, signal) => {
+      try {
+        return await load(request, signal);
+      } catch (error) {
+        if (!signal.aborted) {
+          // The message on the page does not say why
+          console.error(error);
+        }
+        throw error;
+      }
+    };
+    this.#actor = new ActorController(host, createResourceMachine(logged));
   }
 
   request(request: TRequest): void {
