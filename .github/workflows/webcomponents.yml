@@ -1,12 +1,12 @@
 name: Web components
-# The Lit components in webcomponents/. The workflow in ci.yml builds the Vue 2 packages.
+# The Lit components in webcomponents/. CI.yml builds the packages in @uportal/.
 on:
   push:
     branches: ['master', 'feat/lit-**']
-    paths: ['webcomponents/**', '.github/workflows/webcomponents.yml']
+    paths: ['webcomponents/**', '.node-version', '.github/workflows/webcomponents.yml']
   pull_request:
     branches: [master]
-    paths: ['webcomponents/**', '.github/workflows/webcomponents.yml']
+    paths: ['webcomponents/**', '.node-version', '.github/workflows/webcomponents.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.18.0
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: webcomponents/package-lock.json
       - run: npm ci
