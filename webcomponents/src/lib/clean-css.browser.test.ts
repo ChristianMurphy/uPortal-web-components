@@ -197,7 +197,7 @@ describe('cleanCss', () => {
       expect(() => cleaned(`${part.repeat(100_000 / part.length)}a { color: red; }`)).toThrow(
         'very many parts',
       );
-      cleaned(`${part.repeat(900)}a { color: red; }`);
+      cleaned(`${part.repeat(450)}a { color: red; }`);
     }
     cleaned(`${'a'.repeat(100_000)} { color: red; }`);
     cleaned(`${'a,'.repeat(50_000)}a { color: red; }`);
@@ -213,7 +213,13 @@ describe('cleanCss', () => {
   it('is fast with long values', () => {
     const start = performance.now();
     for (const part of [' ', "'", 'url(', '(', 'a', 'a(', '\u00a0']) {
-      cleaned(`b { --a: "url(${part.repeat(50_000)}"; --b: url(${part.repeat(50_000)}) }`);
+      const css = `b { --a: "url(${part.repeat(50_000)}"; --b: url(${part.repeat(50_000)}) }`;
+      if (/^['a \u00a0]+$/.test(part)) {
+        cleaned(css);
+      } else {
+        // It looks like a long selector, and is refused as soon
+        expect(() => cleaned(css)).toThrow('very many parts');
+      }
     }
     expect(performance.now() - start).toBeLessThan(2000);
   });

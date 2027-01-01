@@ -1,5 +1,6 @@
 name: CI
-# The packages in @uportal/, and the messages of all commits. webcomponents.yml tests webcomponents/.
+# The packages in @uportal/, and the commit messages of a pull request. webcomponents.yml tests
+# webcomponents/.
 on:
   push:
     branches: [master]
