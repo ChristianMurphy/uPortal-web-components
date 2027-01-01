@@ -21,7 +21,7 @@ These are `waffle-menu`, `content-carousel`, `esco-content-menu`, `user-profile-
    - each commit type goes into a sub section with the type as a header
    - after writing change log `git add . && git commit -m "docs: update changelog"`
    - `git push upstream master`
-3. `npm run build`
+3. `npm ci && npm run build`
    - build needs to happen before `publish` because it takes longer than the 30s otp timeout
 4. `lerna version {patch or minor or major}`
    - determine new release number based off commit messages

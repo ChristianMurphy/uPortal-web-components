@@ -21,11 +21,8 @@ WebJars and install them in the Maven Local repository.
 Use the following commands to build all components in uPortal-web-components and package/install
 them as `-SNAPSHOT` WebJars in Maven Local.
 
-The packages in _webcomponents_ need a newer version of Node.js than the others. Its _package.json_ names it, so
-switch before the second command.
-
 ```bash
-$ npm run build
+$ npm ci && npm run build
 $ (cd webcomponents && npm ci && npm run build && npm run package)
 $ ./gradlew install
 ```
