@@ -204,6 +204,38 @@ describe('cleanCss', () => {
     expect(performance.now() - start).toBeLessThan(1500);
   });
 
+  it('is fast with long chains of selectors', () => {
+    const start = performance.now();
+    for (const part of [
+      '.a ',
+      '.a>',
+      'b + ',
+      '* ',
+      '.a/**/',
+      '[a="b"]',
+      '[a=","] ',
+      ':not(.a, .b) ',
+      '.\\61 ',
+    ]) {
+      const chain = `${part.repeat(Math.floor(490_000 / part.length))}a`;
+      for (const css of [
+        `${chain} { }`,
+        `b { } ${chain}, b { }`,
+        `@media all { b, ${chain} { } }`,
+      ]) {
+        expect(() => cleaned(css)).toThrow('very many parts');
+      }
+      cleaned(`${part.repeat(150)}a { color: red; }`);
+    }
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+
+  it('keeps long lists of selectors, values and comments', () => {
+    const many = Array.from({ length: 2000 }, (_, index) => `.a${index} > b`).join(', ');
+    const css = `/* ${'a b, { '.repeat(2000)} */ ${many} { color: red; --a: ${'a '.repeat(2000)}; }`;
+    expect(cleaned(css)).toContain('.a1999 > b');
+  });
+
   it('asks for each rule whether there is time', () => {
     const checkTime = vi.fn();
     cleanCss('a { } @media all { b { } i { } }', BASE, '.box', checkTime);

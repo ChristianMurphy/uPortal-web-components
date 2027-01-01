@@ -148,6 +148,9 @@ const SHEET = 500_000;
 /** The longest selector of one element. A browser fails with a very long one. */
 const SELECTOR = 500;
 
+/** The parts that one selector can have, such as classes. Some browsers take long to read more. */
+const PARTS = 1000;
+
 /**
  * Whether a property may have a value: nothing is placed over the window, and nothing takes a browser
  * very long, as columns in columns do.
@@ -238,13 +241,29 @@ function hasCombinatorInside(selector: string): boolean {
 /** How many brackets can be open at a time. With thousands a browser fails. */
 const DEPTH = 50;
 
-/** Whether the browser can read a style sheet without going very deep. */
-export function isShallow(css: string): boolean {
+/**
+ * Reads a style sheet up to where it has too many brackets in brackets, with which a browser would go
+ * very deep. `hasLongSelector` is for a selector with very many parts.
+ */
+function readShape(css: string): { isShallow: boolean; hasLongSelector: boolean } {
   const open: string[] = [];
+  let hasLongSelector = false;
+  // The parts since the start of a selector, and the most of those before it in its list
+  let parts = 0;
+  let most = 0;
   const tokens =
-    /<!--|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\]]/gi;
+    /<!--|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\];,*&|>+~]/gi;
   for (let found = tokens.exec(css); found; found = tokens.exec(css)) {
     const [token] = found;
+    parts += token === ')' || token === ']' ? 0 : 1;
+    if (/^[{};,]$/.test(token) && (open.at(-1) ?? '}') === '}') {
+      most = token === ',' || token === '{' ? Math.max(most, parts) : 0;
+      if (token === '{') {
+        hasLongSelector ||= most > PARTS;
+        most = 0;
+      }
+      parts = 0;
+    }
     const isQuoted = /[ \t\n]*["']/y;
     isQuoted.lastIndex = tokens.lastIndex;
     if (/^url\($/i.test(token) && !isQuoted.test(css)) {
@@ -256,17 +275,22 @@ export function isShallow(css: string): boolean {
     } else if (/^[^"'/].*\($|^[{([]$/s.test(token)) {
       if (/[\\\u0080-\uFFFF]/.test(token)) {
         // The name could be `url`
-        return false;
+        return { isShallow: false, hasLongSelector };
       }
       open.push(CLOSING.get(token.slice(-1)) ?? '');
     } else if (token === open.at(-1)) {
       open.pop();
     }
     if (open.length > DEPTH) {
-      return false;
+      return { isShallow: false, hasLongSelector };
     }
   }
-  return true;
+  return { isShallow: true, hasLongSelector };
+}
+
+/** Whether the browser can read a style sheet without going very deep. */
+export function isShallow(css: string): boolean {
+  return readShape(css).isShallow;
 }
 
 interface RuleList {
@@ -327,12 +351,12 @@ function cleanRules(list: RuleList, base: string, scope: string, checkTime: Work
 }
 
 /**
- * Whether a selector of one element has very many parts, such as classes. Some browsers take long to
- * read it. The data of an image can be as long, but has no such parts.
+ * Whether something like a selector of one element has very many parts. The data of an image can be as
+ * long, but has no such parts.
  */
-function hasLongSelector(css: string): boolean {
+function hasLongCompound(css: string): boolean {
   return Array.from(css.matchAll(/[-\w.#:()[\]*|^$=\\]{2000,}/g)).some(
-    ([run]) => run.replaceAll(/[^.#:[(]/g, '').length > 1000,
+    ([run]) => run.replaceAll(/[^.#:[(]/g, '').length > PARTS,
   );
 }
 
@@ -353,10 +377,11 @@ export function cleanCss(
   if (css.length > SHEET) {
     throw new TypeError(`a style sheet of a portlet has more than ${SHEET} characters`);
   }
-  if (!isShallow(css)) {
+  const shape = readShape(css);
+  if (!shape.isShallow) {
     throw new TypeError('a style sheet of a portlet has too many brackets in brackets');
   }
-  if (hasLongSelector(css)) {
+  if (shape.hasLongSelector || hasLongCompound(css)) {
     throw new TypeError('a style sheet of a portlet has a selector with very many parts');
   }
   checkTime();
