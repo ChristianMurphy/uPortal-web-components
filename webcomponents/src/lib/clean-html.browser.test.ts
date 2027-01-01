@@ -90,7 +90,13 @@ const CHANGED = [
   ],
 ] as const;
 
-describe.each(['the Sanitizer API', 'DOMPurify'])('cleanHtml with %s', (cleaner) => {
+// Chromium has the Sanitizer API, and there both have to give the same; not every browser has it
+const CLEANERS = [
+  ...('Sanitizer' in window || navigator.userAgent.includes('Chrome') ? ['the Sanitizer API'] : []),
+  'DOMPurify',
+];
+
+describe.each(CLEANERS)('cleanHtml with %s', (cleaner) => {
   const useCleaner = () => {
     if (cleaner === 'DOMPurify') {
       vi.stubGlobal('Sanitizer', undefined);

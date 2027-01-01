@@ -39,6 +39,7 @@ Lerna packages.
 npm ci
 npm run check     # format, lint and types (npm run fix corrects what it can)
 npm test          # unit, browser and model-based tests, 90 % coverage of each file
+npm run test:engines  # the browser tests in Firefox and WebKit
 npm run build     # build/dist
 npm run package   # build/packages, the npm packages
 npm run legacy    # the Vue 2 bundles, for the contract tests

@@ -30,6 +30,7 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run check
       - run: npm test
+      - run: npm run test:engines
       - run: npm run build
       - run: npm run legacy
       - run: npm run e2e
