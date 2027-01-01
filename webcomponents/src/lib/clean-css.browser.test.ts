@@ -220,6 +220,8 @@ describe('cleanCss', () => {
       const chain = `${part.repeat(Math.floor(490_000 / part.length))}a`;
       for (const css of [
         `${chain} { }`,
+        `${chain}:is({}) { }`,
+        `:is(b, ${chain}, {;}) i { }`,
         `b { } ${chain}, b { }`,
         `@media all { b, ${chain} { } }`,
       ]) {
@@ -234,6 +236,8 @@ describe('cleanCss', () => {
     const many = Array.from({ length: 2000 }, (_, index) => `.a${index} > b`).join(', ');
     const css = `/* ${'a b, { '.repeat(2000)} */ ${many} { color: red; --a: ${'a '.repeat(2000)}; }`;
     expect(cleaned(css)).toContain('.a1999 > b');
+    const listed = `:is(${'.a, '.repeat(900)}b) { } ${'/* a */ '.repeat(2000)} b { color: red; }`;
+    expect(cleaned(listed)).toContain('color: red');
   });
 
   it('asks for each rule whether there is time', () => {

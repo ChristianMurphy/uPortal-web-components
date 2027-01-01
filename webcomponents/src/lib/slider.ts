@@ -205,7 +205,10 @@ export class Slider implements ReactiveController {
     if (this.#loop > 0) {
       // From the slide in the same row as the view, one row on or back for the direction
       distance += this.#loop;
-      if (direction === 'next' && distance < TOLERANCE) {
+      if (this.#isUnderWay && Math.abs(distance) < TOLERANCE) {
+        // Back before the row has moved: not all the way around
+        distance = 0;
+      } else if (direction === 'next' && distance < TOLERANCE) {
         distance += this.#loop;
       } else if (direction === 'previous' && distance > -TOLERANCE) {
         distance -= this.#loop;
@@ -217,7 +220,7 @@ export class Slider implements ReactiveController {
 
   #scroll(list: HTMLElement, target: number, distance: number, instant = false): void {
     const { index } = this.state;
-    const isUnderWay = this.#target !== undefined;
+    const isUnderWay = this.#isUnderWay;
     this.#target = target;
     this.#snap(list, false);
     const isStill = instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -229,12 +232,20 @@ export class Slider implements ReactiveController {
     } else if (isUnderWay) {
       this.#halt(list);
     }
-    if (isStill || Math.abs(distance) < 1) {
+    if (!isStill && isUnderWay && Math.abs(distance) < 1) {
+      // The row can have moved a little that the script does not see yet
+      this.#waitUntilStill();
+    } else if (isStill || Math.abs(distance) < 1) {
       this.#onStill();
     }
     if (this.state.index !== index) {
       this.#host.requestUpdate();
     }
+  }
+
+  /** Whether a scroll goes on, also one that the focus or the user cut short. */
+  get #isUnderWay(): boolean {
+    return this.#target !== undefined || this.#isCutShort;
   }
 
   /** Ends a smooth scroll where the row is. Firefox goes on unless the place changes. */

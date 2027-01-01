@@ -255,8 +255,9 @@ function readShape(css: string): { isShallow: boolean; hasLongSelector: boolean 
     /<!--|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|[#@]?(?:\\[\da-f]{1,6}[ \t\n]?|\\[^\n]|[-\w\u0080-\uFFFF])+\(?|[{}()[\];,*&|>+~]/gi;
   for (let found = tokens.exec(css); found; found = tokens.exec(css)) {
     const [token] = found;
-    parts += token === ')' || token === ']' ? 0 : 1;
-    if (/^[{};,]$/.test(token) && (open.at(-1) ?? '}') === '}') {
+    const isInBrackets = open.some((closing) => closing !== '}');
+    parts += /^(?:[)\]]|\/\*)/.test(token) || (token === ',' && isInBrackets) ? 0 : 1;
+    if (/^[{};,]$/.test(token) && !isInBrackets) {
       most = token === ',' || token === '{' ? Math.max(most, parts) : 0;
       if (token === '{') {
         hasLongSelector ||= most > PARTS;
