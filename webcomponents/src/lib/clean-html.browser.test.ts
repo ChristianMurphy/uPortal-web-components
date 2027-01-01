@@ -226,6 +226,38 @@ describe.each(CLEANERS)('cleanHtml with %s', (cleaner) => {
     },
   );
 
+  it('treats a form the same whatever the names of its fields', () => {
+    useCleaner();
+    const logged = vi.spyOn(console, 'error').mockReturnValue();
+    const names = new Set<string>();
+    for (
+      let prototype: object | null = HTMLFormElement.prototype;
+      prototype;
+      prototype = Reflect.getPrototypeOf(prototype)
+    ) {
+      for (const name of Object.getOwnPropertyNames(prototype)) {
+        names.add(name);
+      }
+    }
+    expect(names.size).toBeGreaterThan(200);
+    for (const name of names) {
+      const fields = `<input name="${name}"><input name="${name}" id="${name}">`;
+      const form = (action: string) =>
+        `<form action="${action}" target="x" style="color: red; position: fixed;" is="x">${fields}</form>`;
+      expect(cleaned(`A${form('/a')}B`)).toBe(
+        `A<form action="/a" target="_blank" style="color: red;">${fields}</form>B`,
+      );
+      for (const action of ['https://other.example/a', 'javascript:void 0']) {
+        expect(cleaned(`A${form(action)}B`)).toBe(`A${fields}B`);
+      }
+      expect(cleaned(`A${form('/a')}B`, { ...PORTLET, fieldsOnly: true })).toBe(`A${fields}B`);
+      expect(cleaned(`A${form('/a')}<img name="body" src="/a.png">B`)).toContain(
+        '<img name="body"',
+      );
+    }
+    logged.mockRestore();
+  });
+
   it('is fast with many forms, and says once for each site why they go', () => {
     useCleaner();
     const logged = vi.spyOn(console, 'error').mockReturnValue();
