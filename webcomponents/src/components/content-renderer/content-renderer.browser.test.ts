@@ -293,8 +293,12 @@ describe('the styles and custom elements of a portlet', () => {
   it('keeps what a portlet places inside its box', async () => {
     const element = await mount('<style>b { position: absolute; top: -900px }</style><b>A</b>');
     const box = getComputedStyle(element.shadowRoot!.querySelector('.foreign-content')!);
-    // The name of layout, paint and style together
-    expect(box.contain).toBe('content');
+    // `content` is the name of the three together
+    expect(box.contain.replace('content', 'layout paint style').split(' ').toSorted()).toEqual([
+      'layout',
+      'paint',
+      'style',
+    ]);
   });
 
   it('applies a style sheet for its media, as soon as it is there', async () => {
@@ -327,7 +331,8 @@ describe('the styles and custom elements of a portlet', () => {
     await vi.waitFor(() => {
       expect(alertOf(element)).toBe('This content could not be loaded.');
     });
-    expect(logged.mock.calls.map(String).join()).toContain('takes too long to read');
+    // A fast browser comes to the limit of elements first
+    expect(logged.mock.calls.map(String).join()).toMatch(/takes too long to read|more than 50000/);
   });
 
   it('shows real markup after another portlet took all of the time', async () => {
@@ -335,7 +340,7 @@ describe('the styles and custom elements of a portlet', () => {
     const start = performance.now();
     await mount(`<p>${formats}${'<p>x'.repeat(5000)}`);
     await vi.waitFor(() => {
-      expect(logged.mock.calls.map(String).join()).toContain('takes too long');
+      expect(logged.mock.calls.map(String).join()).toMatch(/takes too long|more than 50000/);
     });
     expect(performance.now() - start).toBeLessThan(5000);
     const element = await mount('<p>Text</p>'.repeat(20));

@@ -70,8 +70,16 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
-            instances: [{ browser: 'chromium' }],
+            provider: playwright(),
+            // `npm test` takes Chromium, which measures the coverage; `npm run test:engines` the others
+            instances: [
+              {
+                browser: 'chromium',
+                provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
+              },
+              { browser: 'firefox' },
+              { browser: 'webkit' },
+            ],
             screenshotFailures: false,
           },
         },

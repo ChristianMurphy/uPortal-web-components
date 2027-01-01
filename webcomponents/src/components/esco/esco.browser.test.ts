@@ -84,9 +84,13 @@ describe('esco-content-grid', () => {
 
   it('opens and closes its search when it is narrow', async () => {
     const element = await mount('style="width: 400px"');
-    await vi.waitFor(() => {
-      expect(find(element, '.filter-toggle')).toBeDefined();
-    });
+    await vi.waitFor(
+      () => {
+        expect(find(element, '.filter-toggle')).toBeDefined();
+      },
+      // The size comes with a frame, and the first frames of some browsers take long
+      { timeout: 10_000 },
+    );
     await userEvent.click(find(element, '.filter-toggle')!);
     await vi.waitFor(() => {
       expect(element.shadowRoot?.activeElement?.tagName).toBe('INPUT');
@@ -459,7 +463,9 @@ describe('esco-content-favorites', () => {
     });
     await userEvent.click(find(element, '.swiper-button-prev')!);
     await vi.waitFor(() => {
-      expect(row.scrollLeft).toBe(0);
+      // The row has a space of 4 pixels before the first favorite
+      expect(row.scrollLeft).toBeLessThanOrEqual(4);
+      expect(find(element, '.swiper-button-prev')?.ariaDisabled).toBe('true');
     });
     expect(await axeViolations(element)).toEqual([]);
   });

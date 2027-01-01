@@ -8,7 +8,8 @@
   "scripts": {
     "check": "vp check",
     "fix": "vp check --fix",
-    "test": "vp test run --coverage",
+    "test": "vp test run --project unit --project \"browser (chromium)\" --coverage",
+    "test:engines": "vp test run --project \"browser (firefox)\" --project \"browser (webkit)\"",
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",
     "legacy": "node scripts/fetch-legacy.mjs",
