@@ -23,7 +23,10 @@ beforeEach(() => {
     .on('GET', '/uPortal/api/v5-1/userinfo', text('token'))
     .on('GET', '/registry', json(apps(5)));
 });
-afterEach(cleanupFixtures);
+afterEach(() => {
+  cleanupFixtures();
+  vi.restoreAllMocks();
+});
 
 const mount = (options: object, attributes = 'type="portlet" source="/registry"', content = '') =>
   fixture<ContentCarousel>(
@@ -81,16 +84,32 @@ describe('content-carousel', () => {
     ) + 1;
 
   it('plays on from a slide to start at that never comes', async () => {
-    const options = { autoplay: true, autoplaySpeed: 400, initialSlide: 3 };
+    // The test plays the slides itself, and one before it can have left the mouse anywhere
+    const timer = vi.spyOn(window, 'setInterval');
+    const tick = () => {
+      const play = timer.mock.lastCall?.[0];
+      expect(play).toBeTypeOf('function');
+      (play as () => void)();
+    };
+    await userEvent.hover(document.body, { position: { x: 1, y: 700 } });
+    const options = { autoplay: true, autoplaySpeed: 60_000, initialSlide: 3 };
     const element = await mount(options, 'type="passthrough"', three);
-    const seen = new Set<number>();
-    await vi.waitFor(
-      () => {
-        seen.add(own(element));
-        expect([1, 2, 3].every((number) => seen.has(number))).toBe(true);
-      },
-      { timeout: 4000 },
-    );
+    const shows = (slide: number) =>
+      vi.waitFor(
+        () => {
+          expect(own(element)).toBe(slide);
+        },
+        { timeout: 10_000 },
+      );
+    await shows(3);
+    await vi.waitFor(() => {
+      expect(timer).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
+    });
+    for (const slide of [1, 2, 3]) {
+      tick();
+      // oxlint-disable-next-line no-await-in-loop -- one slide after the other
+      await shows(slide);
+    }
   });
 
   it.each(['arrow', 'wheel'])('stays where the user went when slides come (%s)', async (way) => {
