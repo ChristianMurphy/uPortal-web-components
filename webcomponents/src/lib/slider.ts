@@ -217,13 +217,15 @@ export class Slider implements ReactiveController {
 
   #scroll(list: HTMLElement, target: number, distance: number, instant = false): void {
     const { index } = this.state;
+    const isUnderWay = this.#target !== undefined;
     this.#target = target;
     this.#snap(list, false);
     const isStill = instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (Math.abs(distance) >= 1) {
+    if (Math.abs(distance) >= 1 || isUnderWay) {
+      // Also without a distance, because it ends the scroll that is under way
       list.scrollBy({
         left: this.#isRightToLeft(list) ? -distance : distance,
-        behavior: isStill ? 'instant' : 'smooth',
+        behavior: isStill || Math.abs(distance) < 1 ? 'instant' : 'smooth',
       });
     }
     if (isStill || Math.abs(distance) < 1) {
