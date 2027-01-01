@@ -112,19 +112,43 @@ describe('content-carousel', () => {
     }
   });
 
-  it.each([false, true])('goes back before the row moves (infinite: %s)', async (infinite) => {
-    const element = await mount({ slidesToShow: 1, infinite }, 'type="passthrough"', three);
+  it.each([
+    ['arrows', false],
+    ['arrows', true],
+    ['keys', false],
+    ['keys', true],
+  ])('goes back before the row moves (%s, infinite: %s)', async (way, infinite) => {
+    const links = [1, 2, 3]
+      .map((slide) => `<p class="slick-slide"><a href="#${slide}">${slide}</a></p>`)
+      .join('');
+    const element = await mount({ slidesToShow: 1, infinite }, 'type="passthrough"', links);
     await vi.waitFor(() => {
       expect(own(element)).toBe(1);
       expect(find(element, '.slick-next')).not.toBeNull();
     });
+    element.querySelector('a')!.focus();
     // The arrows made the row narrower
-    await pause(200);
-    find(element, '.slick-next')!.click();
+    await pause(300);
+    const start = offset(element)!;
+    let furthest = 0;
+    find(element, '.slick-list')!.addEventListener('scroll', () => {
+      furthest = Math.max(furthest, Math.abs(offset(element)! - start));
+    });
+    const go = (arrow: string, key: string) => {
+      if (way === 'arrows') {
+        find(element, arrow)!.click();
+      } else {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, composed: true });
+        document.activeElement!.dispatchEvent(event);
+      }
+    };
+    go('.slick-next', 'ArrowRight');
     await element.updateComplete;
-    find(element, '.slick-prev')!.click();
-    await pause(800);
+    go('.slick-prev', 'ArrowLeft');
+    await pause(1000);
     expect(own(element)).toBe(1);
+    expect(offset(element)).toBeCloseTo(start, 0);
+    expect(furthest).toBeLessThan(row(element).width / 2);
     expect(find(element, '[role=status]')?.textContent).toBe('Slide 1 of 3');
   });
 
