@@ -221,12 +221,13 @@ export class Slider implements ReactiveController {
     this.#target = target;
     this.#snap(list, false);
     const isStill = instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (Math.abs(distance) >= 1 || isUnderWay) {
-      // Also without a distance, because it ends the scroll that is under way
+    if (Math.abs(distance) >= 1) {
       list.scrollBy({
         left: this.#isRightToLeft(list) ? -distance : distance,
-        behavior: isStill || Math.abs(distance) < 1 ? 'instant' : 'smooth',
+        behavior: isStill ? 'instant' : 'smooth',
       });
+    } else if (isUnderWay) {
+      this.#halt(list);
     }
     if (isStill || Math.abs(distance) < 1) {
       this.#onStill();
@@ -234,6 +235,16 @@ export class Slider implements ReactiveController {
     if (this.state.index !== index) {
       this.#host.requestUpdate();
     }
+  }
+
+  /** Ends a smooth scroll where the row is. Firefox goes on unless the place changes. */
+  #halt(list: HTMLElement): void {
+    const { scrollLeft } = list;
+    list.scrollLeft = scrollLeft + 1;
+    if (list.scrollLeft === scrollLeft) {
+      list.scrollLeft = scrollLeft - 1;
+    }
+    list.scrollLeft = scrollLeft;
   }
 
   /** After a drag: to the next slide in its direction, or back when it was hardly one. */

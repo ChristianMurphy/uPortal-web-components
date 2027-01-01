@@ -29,15 +29,21 @@ jobs:
           cache-dependency-path: webcomponents/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox webkit
-      - name: Ways to end a scroll
-        run: npx vp test run --project "browser (webkit)" --project "browser (firefox)" --project "browser (chromium)" src/zz.browser.test.ts 2>&1 | grep -aE "#|Mozilla" || true
-      - name: The first carousel test on a busy machine, without the fix
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:engines
+      - name: The carousel tests on a busy machine
         run: |
-          git show HEAD~2:webcomponents/src/lib/slider.ts > src/lib/slider.ts
           pids=""
           for i in 1 2 3 4 5 6; do yes > /dev/null & pids="$pids $!"; done
-          for i in $(seq 60); do
-            npx vp test run --project "browser (webkit)" src/components/content-carousel -t "too short to go around" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +× |Tests  |^AssertionError" | sed "s/^/BUSY /" || true
+          go() {
+            npx vp test run "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +× |Tests  |^AssertionError" || true
+          }
+          for i in $(seq 90); do
+            go --project "browser (webkit)" src/components/content-carousel -t "too short to go around" | sed "s/^/ONE /"
+          done
+          for i in $(seq 15); do
+            go --project "browser (webkit)" --project "browser (firefox)" --project "browser (chromium)" src/components/content-carousel | sed "s/^/ALL /"
           done
           kill $pids
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
