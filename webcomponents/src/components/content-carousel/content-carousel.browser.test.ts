@@ -112,6 +112,22 @@ describe('content-carousel', () => {
     }
   });
 
+  it.each([false, true])('goes back before the row moves (infinite: %s)', async (infinite) => {
+    const element = await mount({ slidesToShow: 1, infinite }, 'type="passthrough"', three);
+    await vi.waitFor(() => {
+      expect(own(element)).toBe(1);
+      expect(find(element, '.slick-next')).not.toBeNull();
+    });
+    // The arrows made the row narrower
+    await pause(200);
+    find(element, '.slick-next')!.click();
+    await element.updateComplete;
+    find(element, '.slick-prev')!.click();
+    await pause(800);
+    expect(own(element)).toBe(1);
+    expect(find(element, '[role=status]')?.textContent).toBe('Slide 1 of 3');
+  });
+
   it.each(['arrow', 'wheel'])('stays where the user went when slides come (%s)', async (way) => {
     const options = { slidesToShow: 1, initialSlide: 4, infinite: false };
     const element = await mount(options, 'type="passthrough"', three);
