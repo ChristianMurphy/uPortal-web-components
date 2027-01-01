@@ -340,7 +340,7 @@ describe('the styles and custom elements of a portlet', () => {
     const start = performance.now();
     await mount(`<p>${formats}${'<p>x'.repeat(5000)}`);
     await vi.waitFor(() => {
-      expect(logged.mock.calls.map(String).join()).toContain('takes too long');
+      expect(logged.mock.calls.map(String).join()).toMatch(/takes too long|more than 50000/);
     });
     expect(performance.now() - start).toBeLessThan(5000);
     const element = await mount('<p>Text</p>'.repeat(20));

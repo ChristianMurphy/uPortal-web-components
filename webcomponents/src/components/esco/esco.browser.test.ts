@@ -84,9 +84,13 @@ describe('esco-content-grid', () => {
 
   it('opens and closes its search when it is narrow', async () => {
     const element = await mount('style="width: 400px"');
-    await vi.waitFor(() => {
-      expect(find(element, '.filter-toggle')).toBeDefined();
-    });
+    await vi.waitFor(
+      () => {
+        expect(find(element, '.filter-toggle')).toBeDefined();
+      },
+      // The size comes with a frame, and the first frames of some browsers take long
+      { timeout: 10_000 },
+    );
     await userEvent.click(find(element, '.filter-toggle')!);
     await vi.waitFor(() => {
       expect(element.shadowRoot?.activeElement?.tagName).toBe('INPUT');

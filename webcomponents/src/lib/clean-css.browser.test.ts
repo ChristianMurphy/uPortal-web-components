@@ -145,7 +145,9 @@ describe('cleanCss', () => {
       // Some browsers close what is open, or leave out a comment, and others keep the text
       const [rule] = cleanCss(css, BASE, '.box', () => {}).cssRules;
       const style = rule instanceof CSSStyleRule ? rule.style.getPropertyValue('--b').trim() : '-';
-      expect(['', '"/a.png"', `url("${location.origin}/a.png")`, '1px 2px']).toContain(style);
+      expect(['', '"/a.png"', `url("${location.origin}/a.png")`, '1px 2px']).toContain(
+        style.replaceAll(/ +/g, ' '),
+      );
     },
   );
 
@@ -183,11 +185,22 @@ describe('cleanCss', () => {
     expect(cleanCss(css, BASE, '.box', () => {}).cssRules).toHaveLength(120);
   });
 
+  it('keeps an image of many characters, also the same ones', () => {
+    const image = `${'A'.repeat(20_000)}${'b+/9'.repeat(5000)}`;
+    const css = `a { background-image: url(data:image/png;base64,${image}); }`;
+    expect(cleaned(css)).toContain(image);
+  });
+
   it('is fast with long selectors', () => {
     const start = performance.now();
-    for (const part of ['a', 'a:b', '.a', ':is(a)', 'a,', '[a]']) {
-      cleaned(`${part.repeat(100_000 / part.length)}a { color: red; }`);
+    for (const part of ['a:b', '.a', ':is(a)', '[a]', '#a']) {
+      expect(() => cleaned(`${part.repeat(100_000 / part.length)}a { color: red; }`)).toThrow(
+        'very many parts',
+      );
+      cleaned(`${part.repeat(900)}a { color: red; }`);
     }
+    cleaned(`${'a'.repeat(100_000)} { color: red; }`);
+    cleaned(`${'a,'.repeat(50_000)}a { color: red; }`);
     expect(performance.now() - start).toBeLessThan(1500);
   });
 
