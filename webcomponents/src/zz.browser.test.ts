@@ -1,18 +1,25 @@
 import { it } from 'vite-plus/test';
-import { cleanCss } from './lib/clean-css';
-it('t', { timeout: 110000 }, () => {
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const frame = () => new Promise((done) => requestAnimationFrame(done));
+it('t', { timeout: 110000 }, async () => {
   const o: string[] = [];
-  const shapes: [string, (n: number) => string][] = [
-    ['descendant', (n) => `${'.a '.repeat(n / 3)}b`], ['child', (n) => `${'.a>'.repeat(n / 3)}b`], ['adjacent', (n) => `${'.a+'.repeat(n / 3)}b`], ['sibling', (n) => `${'.a~'.repeat(n / 3)}b`],
-    ['tags', (n) => `${'b '.repeat(n / 2)}b`], ['quoted', (n) => `b${'[a="b"]'.repeat(n / 7)}`], ['quoted long', (n) => `b${'[a="bcdefghijklmnop"]'.repeat(n / 21)}`], ['quoted one', (n) => `b[a="${'x'.repeat(n)}"]`],
-    ['quoted space', (n) => `b${'[a="b c"]'.repeat(n / 9)}`], ['list of classes', (n) => `${'.a,'.repeat(n / 3)}b`], ['not', (n) => `b${':not(.a)'.repeat(n / 8)}`], ['not list', (n) => `b:not(${'.a,'.repeat(n / 3)}b)`], ['is list', (n) => `b:is(${'.a,'.repeat(n / 3)}b)`],
-    ['999 parts each', (n) => Array.from({ length: n / 2000 }, () => '.a'.repeat(990)).join(',')], ['comments', (n) => `${'.a/**/'.repeat(n / 6)}`], ['escapes', (n) => `${'.\\61 '.repeat(n / 5)}b`], ['spaced compound', (n) => `b${'[a = b]'.repeat(n / 7)}`], ['classic', (n) => '.a{top:0}'.repeat(n / 9)],
+  const ways: [string, (l: HTMLElement) => void][] = [
+    ['nothing', () => {}],
+    ['scrollBy 0 instant', (l) => l.scrollBy({ left: 0, behavior: 'instant' })],
+    ['scrollTo same instant', (l) => l.scrollTo({ left: l.scrollLeft, behavior: 'instant' })],
+    ['scrollLeft same', (l) => { l.scrollLeft = l.scrollLeft; }],
+    ['scrollBy 0 smooth', (l) => l.scrollBy({ left: 0, behavior: 'smooth' })],
+    ['nudge', (l) => { const at = l.scrollLeft; l.scrollLeft = at + 1; if (l.scrollLeft === at) l.scrollLeft = at - 1; l.scrollLeft = at; }],
+    ['overflow', (l) => { l.style.overflow = 'hidden'; void l.scrollLeft; l.style.overflow = 'auto'; }],
   ];
-  for (const [name, make] of shapes) for (const n of [25000, 100000]) {
-    const css = name === 'classic' ? make(n) : `${make(n)}{color:red}`;
-    let s = performance.now(); const sheet = new CSSStyleSheet(); sheet.replaceSync(css); const native = performance.now() - s;
-    s = performance.now(); let r = 'ok'; try { cleanCss(css, location.href, '.box', () => {}); } catch (e) { r = String(e).slice(-22); }
-    o.push(`#${name} ${n} native=${native.toFixed(0)} clean=${(performance.now() - s).toFixed(0)} ${r}`);
+  for (const from of [0, 300, 1400]) for (const when of ['at once', 'next frame', '50ms']) for (const [name, way] of ways) {
+    const l = document.createElement('div'); l.style.cssText = 'width:600px;height:50px;overflow:auto';
+    l.innerHTML = '<div style="width:2000px;height:20px"></div>'; document.body.append(l); l.scrollLeft = from; await wait(60);
+    let ends = 0; l.addEventListener('scrollend', () => { ends += 1; });
+    l.scrollBy({ left: from === 1400 ? -600 : 600, behavior: 'smooth' });
+    if (when === 'next frame') await frame(); if (when === '50ms') await wait(50);
+    const at = l.scrollLeft; way(l); const after = l.scrollLeft; await wait(700);
+    o.push(`#${from} ${when}, ${name}: at ${at} after ${after} end ${l.scrollLeft} scrollends ${ends}`); l.remove();
   }
-  throw new Error(o.join('\n'));
+  throw new Error(`${navigator.userAgent}\n${o.join('\n')}`);
 });
