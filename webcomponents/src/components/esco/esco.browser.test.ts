@@ -459,7 +459,9 @@ describe('esco-content-favorites', () => {
     });
     await userEvent.click(find(element, '.swiper-button-prev')!);
     await vi.waitFor(() => {
-      expect(row.scrollLeft).toBe(0);
+      // The row has a space of 4 pixels before the first favorite
+      expect(row.scrollLeft).toBeLessThanOrEqual(4);
+      expect(find(element, '.swiper-button-prev')?.ariaDisabled).toBe('true');
     });
     expect(await axeViolations(element)).toEqual([]);
   });

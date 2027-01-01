@@ -315,7 +315,8 @@ describe.each(CLEANERS)('cleanHtml with %s', (cleaner) => {
       }
     };
     const html = `<p>${formats}${'<p>x'.repeat(1000)}`;
-    expect(() => cleanHtml(html, PORTLET, checkTime)).toThrow('too long');
+    // A browser that is fast here makes so many elements that there are too many
+    expect(() => cleanHtml(html, PORTLET, checkTime)).toThrow(/too long|more than 50000/);
     expect(performance.now() - start).toBeLessThan(3000);
   });
 
