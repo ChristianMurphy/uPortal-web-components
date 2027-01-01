@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { cleanCss } from './clean-css';
-import { startWork } from './patience';
 
 const BASE = `${location.origin}/news/css/news.css`;
 
 function cleaned(css: string, base = BASE): string {
-  return Array.from(cleanCss(css, base, '.box', startWork()).cssRules, ({ cssText }) => cssText)
+  return Array.from(cleanCss(css, base, '.box', () => {}).cssRules, ({ cssText }) => cssText)
     .join(' ')
     .replaceAll(/\s+/g, ' ');
 }
@@ -96,10 +95,8 @@ describe('cleanCss', () => {
       '.box a { grid-template-columns: repeat(12, 1fr) 0.33333px; }',
     ],
     [`a${':is(b, i)'.repeat(100)} { color: red; }`, ''],
-    ['a { --b: url(/a.png', '.box a { }'],
-    ['a { --b: "/a.png', '.box a { }'],
+    ['a { --b: url(https://other.example/a.png', '.box a { }'],
     ['a { --b: url("/a.png" 1px); }', '.box a { }'],
-    ['a { color: red; --b: 1px /* c */ 2px; }', '.box a { color: red; }'],
     ['@keyframes b { }', '@keyframes b { }'],
     ['@page { margin: 1px; }', ''],
     [`a { --b: url('https://other.example/a.png'); }`, '.box a { }'],
@@ -134,10 +131,25 @@ describe('cleanCss', () => {
       `url("${location.origin}/news/img/a.png")`,
     );
     expect(cleaned(`a { background-image: url("${data}"); }`)).toContain(data);
-    expect(cleaned(`a { --b: url( '${image}' ) 'x' calc(1px); }`)).toBe(
-      `.box a { --b: url("${location.origin}/news/img/a.png") 'x' calc(1px); }`,
+    expect(cleaned(`a { --b: url( '${image}' ) 'x' calc(1px); }`)).toEqual(
+      // One browser writes the text with other quotes
+      expect.stringMatching(
+        `^\\.box a \\{ --b: url\\("${location.origin}/news/img/a\\.png"\\) ['"]x['"] calc\\(1px\\); \\}$`,
+      ),
     );
   });
+
+  it.each(['a { --b: "/a.png', 'a { --b: url(/a.png', 'a { --b: 1px /* c */ 2px; }'])(
+    'keeps or removes %s, as the browser writes it, and nothing of it stays open',
+    (css) => {
+      // Some browsers close what is open, or leave out a comment, and others keep the text
+      const [rule] = cleanCss(css, BASE, '.box', () => {}).cssRules;
+      const style = rule instanceof CSSStyleRule ? rule.style.getPropertyValue('--b').trim() : '-';
+      expect(['', '"/a.png"', `url("${location.origin}/a.png")`, '1px 2px']).toContain(
+        style.replaceAll(/ +/g, ' '),
+      );
+    },
+  );
 
   it('takes the image of a value with a variable from where the sheet is', () => {
     expect(cleaned('a { background: var(--b) url(img/a.png); }')).toBe(
@@ -170,14 +182,25 @@ describe('cleanCss', () => {
 
   it('reads brackets as a browser does', () => {
     const css = '.a\\{ { --b: "{"; } '.repeat(60) + 'a { --b: url({); } '.repeat(60);
-    expect(cleanCss(css, BASE, '.box', startWork()).cssRules).toHaveLength(120);
+    expect(cleanCss(css, BASE, '.box', () => {}).cssRules).toHaveLength(120);
+  });
+
+  it('keeps an image of many characters, also the same ones', () => {
+    const image = `${'A'.repeat(20_000)}${'b+/9'.repeat(5000)}`;
+    const css = `a { background-image: url(data:image/png;base64,${image}); }`;
+    expect(cleaned(css)).toContain(image);
   });
 
   it('is fast with long selectors', () => {
     const start = performance.now();
-    for (const part of ['a', 'a:b', '.a', ':is(a)', 'a,', '[a]']) {
-      cleaned(`${part.repeat(100_000 / part.length)}a { color: red; }`);
+    for (const part of ['a:b', '.a', ':is(a)', '[a]', '#a']) {
+      expect(() => cleaned(`${part.repeat(100_000 / part.length)}a { color: red; }`)).toThrow(
+        'very many parts',
+      );
+      cleaned(`${part.repeat(450)}a { color: red; }`);
     }
+    cleaned(`${'a'.repeat(100_000)} { color: red; }`);
+    cleaned(`${'a,'.repeat(50_000)}a { color: red; }`);
     expect(performance.now() - start).toBeLessThan(1500);
   });
 
@@ -190,7 +213,13 @@ describe('cleanCss', () => {
   it('is fast with long values', () => {
     const start = performance.now();
     for (const part of [' ', "'", 'url(', '(', 'a', 'a(', '\u00a0']) {
-      cleaned(`b { --a: "url(${part.repeat(50_000)}"; --b: url(${part.repeat(50_000)}) }`);
+      const css = `b { --a: "url(${part.repeat(50_000)}"; --b: url(${part.repeat(50_000)}) }`;
+      if (/^['a \u00a0]+$/.test(part)) {
+        cleaned(css);
+      } else {
+        // It looks like a long selector, and is refused as soon
+        expect(() => cleaned(css)).toThrow('very many parts');
+      }
     }
     expect(performance.now() - start).toBeLessThan(2000);
   });

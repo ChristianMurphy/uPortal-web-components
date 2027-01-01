@@ -327,6 +327,16 @@ function cleanRules(list: RuleList, base: string, scope: string, checkTime: Work
 }
 
 /**
+ * Whether a selector of one element has very many parts, such as classes. Some browsers take long to
+ * read it. The data of an image can be as long, but has no such parts.
+ */
+function hasLongSelector(css: string): boolean {
+  return Array.from(css.matchAll(/[-\w.#:()[\]*|^$=\\]{2000,}/g)).some(
+    ([run]) => run.replaceAll(/[^.#:[(]/g, '').length > 1000,
+  );
+}
+
+/**
  * A style sheet from elsewhere for what is inside `scope`, a selector. Images come from the page's own
  * origin or are in the sheet, and nothing is fixed to the window. Imports, fonts, rules inside rules and
  * other rules than those of styles, media, support and keyframes go. `base` is where the sheet comes
@@ -345,6 +355,9 @@ export function cleanCss(
   }
   if (!isShallow(css)) {
     throw new TypeError('a style sheet of a portlet has too many brackets in brackets');
+  }
+  if (hasLongSelector(css)) {
+    throw new TypeError('a style sheet of a portlet has a selector with very many parts');
   }
   checkTime();
   const sheet = new CSSStyleSheet();
