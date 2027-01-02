@@ -487,6 +487,59 @@ describe('ActorController effects', () => {
     expect(effect).toHaveBeenCalledOnce();
   });
 
+  it('runs the effect of an event that comes during a render, after another render', async () => {
+    const effect = vi.fn();
+    const create = define(counterMachine, { effects: { counted: effect } });
+    const element = await attach(create());
+    let fire = true;
+    element.addController({
+      hostUpdate: () => {
+        if (fire) {
+          fire = false;
+          element.counter.send({ type: 'increment' });
+        }
+      },
+    });
+    element.requestUpdate();
+    await element.updateComplete;
+    await element.updateComplete;
+    expect(effect).toHaveBeenCalledOnce();
+    expect(text(element)).toBe('idle 1');
+  });
+
+  it('runs the effect of an event from the start of the machine', async () => {
+    const effect = vi.fn();
+    const machine = setup({ types: {} }).createMachine({
+      entry: emit({ type: 'hello' }),
+    });
+    class Greeting extends LitElement {
+      readonly machine = new ActorController(this, machine, { effects: { hello: effect } });
+    }
+    tags += 1;
+    customElements.define(`test-greeting-${tags}`, Greeting);
+    elements.push(await attach(new Greeting()));
+    expect(effect).toHaveBeenCalledOnce();
+  });
+
+  it('runs the effects of a render that failed after the next one', async () => {
+    const effect = vi.fn();
+    const element = await attach(
+      define(counterMachine, {
+        effects: {
+          counted: ({ count }) => {
+            effect(count);
+          },
+        },
+      })(),
+    );
+    element.counter.send({ type: 'increment' });
+    // Lit calls this before a render, and nothing after a render that failed
+    element.counter.hostUpdate();
+    element.counter.send({ type: 'increment' });
+    await element.updateComplete;
+    expect(effect.mock.calls).toEqual([[1], [2]]);
+  });
+
   it('drops an effect that still waits when the element leaves the page', async () => {
     const effect = vi.fn();
     const element = await attach(define(counterMachine, { effects: { counted: effect } })());
@@ -564,6 +617,301 @@ describe('ActorController effects', () => {
     element.first.send({ type: 'increment' });
     await element.updateComplete;
     expect(seen).toEqual(['first 2: 2 2', 'second 2: 2 2']);
+  });
+});
+
+describe('ActorController when something takes the element out of the page', () => {
+  it('drops the effect of an event whose DOM event does it', async () => {
+    const effect = vi.fn();
+    const element = await attach(
+      define(counterMachine, {
+        events: { counted: 'counted' },
+        effects: { counted: effect },
+      })(),
+    );
+    element.addEventListener('counted', () => {
+      element.remove();
+    });
+    element.counter.send({ type: 'increment' });
+    await element.updateComplete;
+    await attach(element);
+    expect(effect).not.toHaveBeenCalled();
+    expect(element.counter.snapshot.context.count).toBe(1);
+  });
+
+  it('delivers the rest of the queue after it is back', async () => {
+    const element = define(counterMachine, { events: { counted: 'counted' } })();
+    element.addEventListener(
+      'counted',
+      () => {
+        element.remove();
+      },
+      { once: true },
+    );
+    element.counter.send({ type: 'rename', label: 'first' });
+    element.counter.send({ type: 'increment' });
+    element.counter.send({ type: 'rename', label: 'last' });
+    element.counter.send({ type: 'increment' });
+    await attach(element);
+    expect(element.counter.snapshot.context).toEqual({ count: 1, label: 'first' });
+    await attach(element);
+    expect(element.counter.snapshot.context).toEqual({ count: 2, label: 'last' });
+  });
+
+  it.each(['removes', 'moves'] as const)(
+    'keeps the new state when an action %s it',
+    async (what) => {
+      const other = document.createElement('section');
+      document.body.append(other);
+      elements.push(other);
+      const machine = setup({
+        types: {},
+        actions: { leave: () => {} },
+      }).createMachine({
+        initial: 'before',
+        states: {
+          before: { on: { go: { target: 'after', actions: 'leave' } } },
+          after: {},
+        },
+      });
+      class Leaving extends LitElement {
+        readonly machine: ActorController<typeof machine> = new ActorController(
+          this,
+          machine.provide({
+            actions: {
+              leave: () => {
+                if (what === 'moves') {
+                  other.append(this);
+                } else {
+                  this.remove();
+                }
+              },
+            },
+          }),
+        );
+        override render(): TemplateResult {
+          return html`<output>${this.machine.snapshot.value}</output>`;
+        }
+      }
+      tags += 1;
+      customElements.define(`test-leaving-${tags}`, Leaving);
+      const element = await attach(new Leaving());
+      elements.push(element);
+      element.machine.send({ type: 'go' });
+      expect(element.machine.snapshot.value).toBe('after');
+      if (what === 'removes') {
+        expect(element.machine.actorRef).toBeUndefined();
+        await attach(element);
+      }
+      await element.updateComplete;
+      expect(element.machine.actorRef?.getSnapshot().value).toBe('after');
+      expect(element.machine.actorRef?.getSnapshot().status).toBe('active');
+      expect(text(element)).toBe('after');
+    },
+  );
+
+  it('renders again after a move, also when the selected value is the same', async () => {
+    const element = await attach(
+      define(counterMachine, { selector: (snapshot) => snapshot.context.count })(),
+    );
+    const renders = element.renders;
+    element.remove();
+    await attach(element);
+    expect(element.renders).toBe(renders + 1);
+  });
+
+  it('starts again when the state cannot be kept, and says so', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const circle: { self?: unknown } = {};
+    circle.self = circle;
+    const machine = setup({
+      types: {},
+    }).createMachine({
+      context: { circle, count: 0 },
+      on: { go: { actions: assign({ count: ({ context }) => context.count + 1 }) } },
+    });
+    class Circular extends LitElement {
+      readonly machine = new ActorController(this, machine);
+      override render(): TemplateResult {
+        return html`<output>${this.machine.snapshot.context.count}</output>`;
+      }
+    }
+    tags += 1;
+    customElements.define(`test-circular-${tags}`, Circular);
+    const element = await attach(new Circular());
+    elements.push(element);
+    element.remove();
+    await attach(element);
+    element.machine.send({ type: 'go' });
+    await element.updateComplete;
+    expect(text(element)).toBe('1');
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("can't be kept"),
+      // Firefox has an error of its own for it
+      expect.any(Error),
+    );
+  });
+});
+
+describe('ActorController when an action moves the element in the middle of a transition', () => {
+  const go = setup({
+    types: {},
+    actions: { move: () => {}, fail: () => {} },
+  });
+
+  /** An element whose `move` action takes it to another place. */
+  async function movable(
+    machine: ReturnType<typeof go.createMachine>,
+    before?: (element: Movable) => void,
+  ) {
+    tags += 1;
+    class Element extends Movable {
+      readonly machine: ActorController<typeof machine> = new ActorController(
+        this,
+        machine.provide({
+          actions: {
+            move: () => {
+              const place = document.createElement('section');
+              document.body.append(place);
+              elements.push(place);
+              place.append(this);
+            },
+          },
+        }),
+        { events: { saved: 'saved' } },
+      );
+    }
+    customElements.define(`test-movable-${tags}`, Element);
+    const element = new Element();
+    before?.(element);
+    await attach(element);
+    return element;
+  }
+
+  abstract class Movable extends LitElement {
+    abstract readonly machine: ActorController<ReturnType<typeof go.createMachine>>;
+    override render(): TemplateResult {
+      return html`<output>${this.machine.snapshot.value}</output>`;
+    }
+  }
+
+  it('logs an error that comes after it, and does not go back to the old state', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const element = await movable(
+      go
+        .extend({
+          actions: {
+            fail: () => {
+              throw new Error('on purpose');
+            },
+          },
+        })
+        .createMachine({
+          initial: 'before',
+          states: {
+            before: { on: { go: { target: 'after', actions: ['move', 'fail'] } } },
+            after: {},
+          },
+        }),
+    );
+    element.machine.send({ type: 'go' });
+    await element.updateComplete;
+    expect(element.machine.snapshot.status).toBe('error');
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('dispatches the DOM events that come after it', async () => {
+    const element = await movable(
+      go.createMachine({
+        on: { go: { actions: ['move', emit({ type: 'saved' })] } },
+      }),
+    );
+    const saved = vi.fn();
+    element.addEventListener('saved', saved);
+    element.machine.send({ type: 'go' });
+    expect(saved).toHaveBeenCalledOnce();
+  });
+
+  it('shows the state of the new actor when it happens at the start', async () => {
+    const element = await movable(
+      go.createMachine({
+        initial: 'before',
+        states: { before: { entry: 'move', on: { go: 'after' } }, after: {} },
+      }),
+      ({ machine }) => {
+        machine.send({ type: 'go' });
+      },
+    );
+    await element.updateComplete;
+    expect(element.machine.snapshot.value).toBe('after');
+    expect(element.machine.snapshot.status).toBe('active');
+    expect(text(element)).toBe('after');
+  });
+});
+
+describe('ActorController and other controllers', () => {
+  it('runs for a host that is not an element', () => {
+    const host = Object.assign(new EventTarget(), {
+      addController: () => undefined,
+      removeController: () => undefined,
+      requestUpdate: vi.fn(),
+      updateComplete: Promise.resolve(true),
+    });
+    const controller = new ActorController(host, counterMachine, {
+      input: () => ({ start: 2 }),
+    });
+    controller.hostConnected();
+    expect(controller.snapshot.context.count).toBe(2);
+    controller.hostDisconnected();
+  });
+
+  it('does not start when another one took the element out of the page', async () => {
+    const started = vi.fn();
+    class Two extends LitElement {
+      readonly first = {
+        hostConnected: () => {
+          this.remove();
+        },
+      };
+      readonly second: ActorController<CounterMachine>;
+      constructor() {
+        super();
+        this.addController(this.first);
+        this.second = new ActorController(this, counterMachine, {
+          input: () => {
+            started();
+            return { start: 0 };
+          },
+        });
+      }
+      override render(): TemplateResult {
+        return html``;
+      }
+    }
+    tags += 1;
+    customElements.define(`test-removed-${tags}`, Two);
+    const element = new Two();
+    document.body.append(element);
+    expect(started).not.toHaveBeenCalled();
+    expect(element.second.actorRef).toBeUndefined();
+  });
+
+  it('renders a state that changes during a render', async () => {
+    const element = await attach(define(counterMachine)());
+    const render = element.render.bind(element);
+    let once = true;
+    vi.spyOn(element, 'render').mockImplementation(() => {
+      const shown = render();
+      if (once) {
+        once = false;
+        element.counter.send({ type: 'rename', label: 'late' });
+      }
+      return shown;
+    });
+    element.requestUpdate();
+    await element.updateComplete;
+    await element.updateComplete;
+    expect(text(element)).toBe('idle 0 late');
   });
 });
 

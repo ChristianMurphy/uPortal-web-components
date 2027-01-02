@@ -91,8 +91,8 @@ Each of these has led to a mistake:
   that takes an event keeps it from the handler of the whole machine.
 - A machine stops when an effect throws, and doesn't start again. So each function that makes a
   machine wraps its effects in `guardEffects`, which logs the error.
-- An effect that lets the page move the element loses what its event has changed, because the machine
-  keeps that only after its effects.
+- An effect runs before the machine has its new state. So what an element sends to the page, where a
+  script can move it, goes out from `updated`.
 - A delayed transition (`after`) is lost when the element moves in the page: use a timer in a
   `fromCallback`. An unfinished promise runs again. Something that must happen only once, such as
   saving a favorite, has to start outside the machine.
