@@ -3,6 +3,7 @@
  * grids for their categories when it starts; a grid that loads later tells them by itself.
  */
 import { assign, fromCallback, setup } from 'xstate';
+import { guardEffects } from '../../state/guard-effects';
 
 export type GridFilterEvent =
   | { type: 'categories'; categories: readonly string[] }
@@ -14,7 +15,8 @@ export interface GridFilterEffects {
   readonly tell: (category: string) => void;
 }
 
-export function createGridFilterMachine({ listen, tell }: GridFilterEffects) {
+export function createGridFilterMachine(effects: GridFilterEffects) {
+  const { listen, tell } = guardEffects(effects);
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as {

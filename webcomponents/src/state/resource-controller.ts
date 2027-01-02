@@ -10,6 +10,9 @@ import { sendCurrent } from './send-current';
 export class ResourceController<TRequest extends object, TData> {
   readonly #actor: ActorController<ReturnType<typeof createResourceMachine<TRequest, TData>>>;
 
+  /** The last request, which the actor does not get while the element is out of the page. */
+  #wanted: string | undefined;
+
   constructor(host: ReactiveControllerHost & EventTarget, load: Load<TRequest, TData>) {
     const logged: Load<TRequest, TData> = async (request, signal) => {
       try {
@@ -26,6 +29,7 @@ export class ResourceController<TRequest extends object, TData> {
   }
 
   request(request: TRequest): void {
+    this.#wanted = JSON.stringify(request);
     sendCurrent(this.#actor, { type: 'load', request });
   }
 
@@ -38,15 +42,23 @@ export class ResourceController<TRequest extends object, TData> {
     this.#actor.send({ type: 'change', apply });
   }
 
+  /**
+   * Whether the actor has the last request. Out of the page it does not get that one, and what it has
+   * then is the answer to another one.
+   */
+  get #isCurrent(): boolean {
+    return JSON.stringify(this.#actor.snapshot.context.request) === this.#wanted;
+  }
+
   get data(): TData | undefined {
-    return this.#actor.snapshot.context.data;
+    return this.#isCurrent ? this.#actor.snapshot.context.data : undefined;
   }
 
   get isLoading(): boolean {
-    return this.#actor.snapshot.matches('loading');
+    return !this.#isCurrent || this.#actor.snapshot.matches('loading');
   }
 
   get problem() {
-    return this.#actor.snapshot.context.problem;
+    return this.#isCurrent ? this.#actor.snapshot.context.problem : undefined;
   }
 }

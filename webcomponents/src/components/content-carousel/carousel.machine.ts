@@ -14,6 +14,7 @@
  */
 import { assign, fromCallback, setup } from 'xstate';
 import type { Direction } from '../../lib/slider';
+import { guardEffects } from '../../state/guard-effects';
 import { Held } from '../../state/held';
 import type { SlickOptions } from './slick-options';
 
@@ -62,7 +63,8 @@ export interface CarouselEffects {
   readonly watchSizes: () => () => void;
 }
 
-export function createCarouselMachine(options: SlickOptions, effects: CarouselEffects) {
+export function createCarouselMachine(options: SlickOptions, given: CarouselEffects) {
+  const effects = guardEffects(given);
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as { context: CarouselContext; events: CarouselEvent },

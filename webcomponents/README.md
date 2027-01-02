@@ -81,6 +81,8 @@ These stay outside the machines:
 - Elements, the layout measured from them, the styles to put back and the style sheets of markup. XState looks through the whole context when
   an element moves in the page. An object that a page made can be in it as a `Held` value.
 - The parsed form of a property, which changes with the property alone.
+- What an element wants while it is out of the page, when its machine does not run. It tells that what
+  the machine has is for something else, and must not be shown.
 - What all elements of a page share, such as the saves under way and the time for cleaning markup.
 
 Each of these has led to a mistake:
@@ -89,8 +91,10 @@ Each of these has led to a mistake:
   or the element renders forever. A guard does that.
 - In a machine with parallel parts, `reenter` on a part starts the other parts over as well, and a part
   that takes an event keeps it from the handler of the whole machine.
-- A machine stops when an effect throws, and doesn't start again. One that lets the page move the element loses what
-  its event has changed, because the machine keeps that only after its effects.
+- A machine stops when an effect throws, and doesn't start again. So each function that makes a
+  machine wraps its effects in `guardEffects`, which logs the error.
+- An effect runs before the machine has its new state. So what an element sends to the page, where a
+  script can move it, goes out from `updated`.
 - A delayed transition (`after`) is lost when the element moves in the page: use a timer in a
   `fromCallback`. An unfinished promise runs again. Something that must happen only once, such as
   saving a favorite, has to start outside the machine.

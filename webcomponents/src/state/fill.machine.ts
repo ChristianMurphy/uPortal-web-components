@@ -15,6 +15,7 @@
 import { assign, fromCallback, fromPromise, setup } from 'xstate';
 import { runAgain } from '../lib/patience';
 import { Held } from './held';
+import { logError } from './log-error';
 
 /** Makes the result, or throws. `isAgain` tells whether it is the second try. */
 export type Make<T> = (isAgain: boolean) => T;
@@ -35,6 +36,11 @@ export interface FillContext<T> {
 
 /** It is called again with the same result when the element moves before it is over. */
 export type Finish<T> = (result: T | undefined) => Promise<void>;
+
+/** Whether the result is made from these values. Out of the page it can be from earlier ones. */
+export function isMadeFrom<T>({ values }: FillContext<T>, wanted: readonly unknown[]): boolean {
+  return wanted.every((value, index) => value === values.value[index]);
+}
 
 export function createFillMachine<T>(finish?: Finish<T>) {
   return setup({
@@ -68,10 +74,7 @@ export function createFillMachine<T>(finish?: Finish<T>) {
     initial: 'empty',
     on: {
       fill: {
-        guard: ({ context, event }) => {
-          const before = context.values.value;
-          return !event.values.every((value, index) => value === before[index]);
-        },
+        guard: ({ context, event }) => !isMadeFrom(context, event.values),
         target: '.filling',
         actions: assign(({ event }) => ({
           values: new Held(event.values),
@@ -108,6 +111,12 @@ export function createFillMachine<T>(finish?: Finish<T>) {
           src: 'finish',
           input: ({ context }) => ({ result: context.result }),
           onDone: 'done',
+          onError: {
+            target: 'done',
+            actions: ({ event }) => {
+              logError('What follows the markup failed.', event.error);
+            },
+          },
         },
       },
       done: {},
