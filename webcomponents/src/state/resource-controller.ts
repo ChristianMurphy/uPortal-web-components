@@ -42,15 +42,23 @@ export class ResourceController<TRequest extends object, TData> {
     this.#actor.send({ type: 'change', apply });
   }
 
+  /**
+   * Whether the actor has the last request. Out of the page that one still waits, and what the actor
+   * has then is the answer to another one.
+   */
+  get #isCurrent(): boolean {
+    return JSON.stringify(this.#actor.snapshot.context.request) === this.#requested;
+  }
+
   get data(): TData | undefined {
-    return this.#actor.snapshot.context.data;
+    return this.#isCurrent ? this.#actor.snapshot.context.data : undefined;
   }
 
   get isLoading(): boolean {
-    return this.#actor.snapshot.matches('loading');
+    return !this.#isCurrent || this.#actor.snapshot.matches('loading');
   }
 
   get problem() {
-    return this.#actor.snapshot.context.problem;
+    return this.#isCurrent ? this.#actor.snapshot.context.problem : undefined;
   }
 }
