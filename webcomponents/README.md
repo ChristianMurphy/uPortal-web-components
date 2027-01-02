@@ -79,8 +79,8 @@ These stay outside the machines:
 - Elements, the layout measured from them, the styles to put back and the style sheets of markup. XState looks through the whole context when
   an element moves in the page. An object that a page made can be in it as a `Held` value.
 - The parsed form of a property, which changes with the property alone.
-- What an element wants while it is out of the page, when its machine does not run. It tells that what
-  the machine has is for something else, and must not be shown.
+- The last request or values of an element that is out of the page, when its machine does not run. The
+  result in the machine is for something else then, and must not be shown.
 - What all elements of a page share, such as the saves under way and the time for cleaning markup.
 
 Each of these has led to a mistake:
@@ -94,8 +94,8 @@ Each of these has led to a mistake:
 - An effect runs before the machine has its new state, so a script of the page that it calls still sees
   the state of before.
 - A delayed transition (`after`) is lost when the element moves in the page: use a timer in a
-  `fromCallback`. An unfinished promise runs again. Something that must happen only once, such as
-  saving a favorite, has to start outside the machine.
+  `fromCallback`. An unfinished promise runs again. So the save
+  of a favorite starts outside the machine, because it must not be sent twice.
 
 Texts are in English and French, and those of all components but the esco elements also in Spanish.
 A component takes the language from `<html lang>`.
