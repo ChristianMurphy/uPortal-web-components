@@ -2,9 +2,10 @@ import { css, html, nothing, type PropertyValues, type TemplateResult } from 'li
 import { define } from '../../lib/define';
 import { problemNotice } from '../../lib/notice';
 import { choice, data, defaults, flag, text } from '../../lib/properties';
-import { onResize } from '../../lib/resize';
+import { watchSize } from '../../lib/resize';
 import { styles } from '../../lib/styles';
 import { ResourceController } from '../../state/resource-controller';
+import { WatchController } from '../../state/watch-controller';
 import {
   currentOrganization,
   FAVORITES_URL,
@@ -74,7 +75,6 @@ export class EscoContentMenu extends EscoElement {
   static override properties = {
     ...EscoElement.properties,
     ...PROPERTIES,
-    size: { state: true },
   };
 
   declare contextApiUrl: string;
@@ -100,11 +100,18 @@ export class EscoContentMenu extends EscoElement {
   declare cardHoverSrc: string;
   declare isHidden: boolean;
   declare callOnClose: (event: Event) => void;
-  declare private size: ScreenSize;
 
   readonly #portlets = new ResourceController(this, loadPortlets);
   readonly #favorites = new ResourceController(this, loadFavorites);
   readonly #user = new ResourceController(this, loadUser);
+  readonly #size = new WatchController<ScreenSize>(this, 'medium', (tell) =>
+    watchSize(this, () => {
+      // A hidden menu has no width; it keeps the size it had
+      if (this.clientWidth > 0) {
+        tell(screenSize(this.clientWidth));
+      }
+    }),
+  );
 
   static override styles = [
     ...EscoElement.styles,
@@ -209,13 +216,7 @@ export class EscoContentMenu extends EscoElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { size: 'medium' });
-    onResize(this, () => {
-      // A hidden menu has no width; it keeps the size it had
-      if (this.clientWidth > 0) {
-        this.size = screenSize(this.clientWidth);
-      }
-    });
+    Object.assign(this, defaults(PROPERTIES));
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -245,9 +246,12 @@ export class EscoContentMenu extends EscoElement {
       this.forceOrgLogo ||
       organizationLogo(organization, this.orgLogoUrlAttributeName) ||
       this.defaultOrgLogo;
-    const small = isSmall(this.size);
+    const small = isSmall(this.#size.value);
     const isLoading = this.#portlets.isLoading || this.#favorites.isLoading || this.#user.isLoading;
-    return html`<div class="content-menu ${this.size}" aria-busy=${isLoading ? 'true' : 'false'}>
+    return html`<div
+      class="content-menu ${this.#size.value}"
+      aria-busy=${isLoading ? 'true' : 'false'}
+    >
       <div class="header">
         <div class="buttons">
           <slot name="header-buttons">
@@ -263,7 +267,7 @@ export class EscoContentMenu extends EscoElement {
               .orgInfo=${organization}
               .userInfo=${user.user}
               .otherOrgs=${user.organizations}
-              .parentScreenSize=${this.size}
+              .parentScreenSize=${this.#size.value}
               .defaultOrgLogo=${this.defaultOrgLogo}
               .forceOrgLogo=${this.forceOrgLogo}
               .userInfoPortletUrl=${this.userInfoPortletUrl}
@@ -299,7 +303,7 @@ export class EscoContentMenu extends EscoElement {
       .favorites=${this.#favorites.data ?? []}
       .isLoading=${this.#portlets.isLoading || this.#favorites.isLoading}
       .callAfterAction=${this.#toggleFavorite}
-      .parentScreenSize=${this.size}
+      .parentScreenSize=${this.#size.value}
       .portletCardSize=${this.favoritesPortletCardSize}
       .hideAction=${this.#hidesActions(small)}
       .favoriteApiUrl=${this.favoriteApiUrl}
@@ -327,7 +331,7 @@ export class EscoContentMenu extends EscoElement {
       .isLoading=${portlets === undefined}
       .favorites=${this.#favorites.data ?? []}
       .callAfterAction=${this.#toggleFavorite}
-      .parentScreenSize=${this.size}
+      .parentScreenSize=${this.#size.value}
       .portletCardSize=${this.gridPortletCardSize}
       .hideAction=${this.#hidesActions(small)}
       .favoriteApiUrl=${this.favoriteApiUrl}

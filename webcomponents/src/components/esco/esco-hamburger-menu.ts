@@ -3,6 +3,9 @@ import { createRef, ref } from 'lit/directives/ref.js';
 import { define } from '../../lib/define';
 import { defaults } from '../../lib/properties';
 import { Slots } from '../../lib/slots';
+import { ActorController } from '../../state/actor-controller';
+import { afterUpdate } from '../../state/after-update';
+import { createDialogMachine } from './dialog.machine';
 import { MENU_PROPERTIES } from './esco-content-menu';
 import { EscoElement } from './esco-element';
 import type { CardSize } from './sizes';
@@ -15,7 +18,6 @@ export class EscoHamburgerMenu extends EscoElement {
   static override properties = {
     ...EscoElement.properties,
     ...MENU_PROPERTIES,
-    open: { state: true },
   };
 
   declare contextApiUrl: string;
@@ -39,12 +41,34 @@ export class EscoHamburgerMenu extends EscoElement {
   declare orgLogoUrlAttributeName: string;
   declare showFavoritesInSlider: boolean;
   declare cardHoverSrc: string;
-  declare private open: boolean;
 
   readonly #slots = new Slots(this);
   readonly #dialog = createRef<HTMLDialogElement>();
-  /** What the page had as its own overflow, to put back when the menu closes. */
-  #pageOverflow = '';
+  readonly #menu = new ActorController(
+    this,
+    createDialogMachine({
+      open: () => {
+        this.#dialog.value?.showModal();
+        afterUpdate(this, () => {
+          // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
+          this.#dialog.value
+            ?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')
+            ?.focus();
+        });
+      },
+      close: () => {
+        this.#dialog.value?.close();
+      },
+      holdPage: () => {
+        const { style } = document.documentElement;
+        const { overflowY } = style;
+        style.overflowY = 'hidden';
+        return () => {
+          style.overflowY = overflowY;
+        };
+      },
+    }),
+  );
 
   static override styles = [
     ...EscoElement.styles,
@@ -116,14 +140,18 @@ export class EscoHamburgerMenu extends EscoElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(MENU_PROPERTIES), { open: false });
+    Object.assign(this, defaults(MENU_PROPERTIES));
   }
 
   override disconnectedCallback(): void {
-    // Lit forgets the dialog when the element is disconnected
-    this.#dialog.value?.close();
+    // Before Lit forgets the dialog and the machine stops
+    this.#menu.send({ type: 'hide' });
+    this.#menu.send({ type: 'closed' });
     super.disconnectedCallback();
-    this.#onClose();
+  }
+
+  get #isOpen(): boolean {
+    return this.#menu.snapshot.matches('open');
   }
 
   protected override render(): TemplateResult {
@@ -135,9 +163,11 @@ export class EscoHamburgerMenu extends EscoElement {
         class="content-menu-toggle"
         aria-label=${label}
         title=${label}
-        aria-expanded=${this.open ? 'true' : 'false'}
+        aria-expanded=${this.#isOpen ? 'true' : 'false'}
         aria-haspopup="dialog"
-        @click=${this.#show}
+        @click=${() => {
+          this.#menu.send({ type: 'show' });
+        }}
       >
         <slot name="menu-icon">
           <span class="menu-wrapper">
@@ -147,7 +177,13 @@ export class EscoHamburgerMenu extends EscoElement {
           </span>
         </slot>
       </button>
-      <dialog ${ref(this.#dialog)} aria-label=${label} @close=${this.#onClose}>
+      <dialog
+        ${ref(this.#dialog)}
+        aria-label=${label}
+        @close=${() => {
+          this.#menu.send({ type: 'closed' });
+        }}
+      >
         ${
           hasContent
             ? html`<div class="bar">
@@ -167,7 +203,7 @@ export class EscoHamburgerMenu extends EscoElement {
     return html`<esco-content-menu
       .messages=${this.messages ?? nothing}
       .callOnClose=${this.#hide}
-      .isHidden=${!this.open}
+      .isHidden=${!this.#isOpen}
       .contextApiUrl=${this.contextApiUrl}
       .favoriteApiUrl=${this.favoriteApiUrl}
       .layoutApiUrl=${this.layoutApiUrl}
@@ -192,29 +228,8 @@ export class EscoHamburgerMenu extends EscoElement {
     ></esco-content-menu>`;
   }
 
-  readonly #show = async (): Promise<void> => {
-    const { style } = document.documentElement;
-    this.#pageOverflow = style.overflowY;
-    style.overflowY = 'hidden';
-    this.open = true;
-    this.#dialog.value?.showModal();
-    await this.updateComplete;
-    // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
-    this.#dialog.value
-      ?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')
-      ?.focus();
-  };
-
   readonly #hide = (): void => {
-    this.#dialog.value?.close();
-  };
-
-  /** The browser closes the dialog on Escape and gives the focus back to the button. */
-  readonly #onClose = (): void => {
-    if (this.open) {
-      this.open = false;
-      document.documentElement.style.overflowY = this.#pageOverflow;
-    }
+    this.#menu.send({ type: 'hide' });
   };
 }
 

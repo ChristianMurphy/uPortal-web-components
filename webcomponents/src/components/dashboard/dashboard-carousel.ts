@@ -6,8 +6,10 @@ import { detailOf } from '../../lib/guards';
 import '../content-carousel/content-carousel';
 import type { ContentCarousel } from '../content-carousel/content-carousel';
 import { parseOptions } from '../content-carousel/slick-options';
+import { ActorController } from '../../state/actor-controller';
 import type { Folder } from './dashboard-api';
 import { DashboardElement } from './dashboard-element';
+import { slideMachine } from './slide.machine';
 
 /**
  * `<dashboard-carousel>`: the portlets of a region of the user's layout, with a slide for each
@@ -17,15 +19,13 @@ export class DashboardCarousel extends DashboardElement {
   static override properties = {
     ...DashboardElement.properties,
     slickOptions: { attribute: 'slick-options', fallback: {} },
-    current: { state: true },
   };
 
   declare slickOptions: string | object;
-  /** The number of the slide in view. */
-  declare private current: number;
 
   readonly #carousel = createRef<ContentCarousel>();
-  #folders: readonly Folder[] | undefined;
+  readonly #slide = new ActorController(this, slideMachine);
+  /** The options as they were read, to read them once. */
   #settings: Readonly<Record<string, unknown>> = {};
 
   static override styles = [
@@ -124,7 +124,7 @@ export class DashboardCarousel extends DashboardElement {
 
   constructor() {
     super();
-    Object.assign(this, { slickOptions: {}, current: 0 });
+    Object.assign(this, { slickOptions: {} });
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -132,14 +132,10 @@ export class DashboardCarousel extends DashboardElement {
     if (changed.has('slickOptions')) {
       this.#settings = parseOptions(this.slickOptions);
     }
+    this.#slide.send({ type: 'folders', folders: this.folders });
   }
 
   protected override renderFolders(folders: readonly Folder[]): TemplateResult {
-    if (folders !== this.#folders) {
-      // Other folders get another carousel, which starts at the first
-      this.#folders = folders;
-      this.current = 0;
-    }
     const hasButtons = this.#settings['dots'] !== true && folders.length > 1;
     return html`${keyed(
       folders,
@@ -167,7 +163,7 @@ export class DashboardCarousel extends DashboardElement {
   }
 
   #renderButton(name: string, index: number): TemplateResult {
-    const isCurrent = index === this.current;
+    const isCurrent = index === this.#slide.snapshot.context.index;
     return html`<li>
       <button
         type="button"
@@ -183,7 +179,7 @@ export class DashboardCarousel extends DashboardElement {
   }
 
   readonly #onSlideChange = (event: Event): void => {
-    this.current = Number(detailOf(event));
+    this.#slide.send({ type: 'slide', index: Number(detailOf(event)) });
   };
 }
 

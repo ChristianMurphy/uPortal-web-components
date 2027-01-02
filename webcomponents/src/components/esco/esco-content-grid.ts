@@ -6,9 +6,11 @@ import { define } from '../../lib/define';
 import * as icons from '../../lib/icons';
 import { problemNotice, statusNotice } from '../../lib/notice';
 import { choice, data, defaults, flag, text } from '../../lib/properties';
-import { onResize } from '../../lib/resize';
+import { watchSize } from '../../lib/resize';
 import { portletLink, type Portlet } from '../../lib/registry';
 import { styles } from '../../lib/styles';
+import { ActorController } from '../../state/actor-controller';
+import { afterUpdate } from '../../state/after-update';
 import { ResourceController } from '../../state/resource-controller';
 import {
   byMenuOrder,
@@ -24,6 +26,7 @@ import {
 import { keepCardFocus } from './card-focus';
 import type { FavoriteCallback } from './esco-action-favorites';
 import { EscoElement } from './esco-element';
+import { createGridMachine, type GridEvent } from './grid.machine';
 import { categorySelect, selectArrow, selectStyles } from './select';
 import {
   CARD_SIZES,
@@ -89,10 +92,6 @@ export class EscoContentGrid extends EscoElement {
   static override properties = {
     ...EscoElement.properties,
     ...PROPERTIES,
-    search: { state: true },
-    category: { state: true },
-    searchOpen: { state: true },
-    width: { state: true },
   };
 
   declare hideTitle: boolean;
@@ -118,16 +117,33 @@ export class EscoContentGrid extends EscoElement {
   /** The page has not got the `portlets` yet, so there is no reason to say that there are none. */
   declare isLoading: boolean;
   declare callAfterAction: FavoriteCallback | undefined;
-  declare private search: string;
-  declare private category: string;
-  /** On a narrow grid the search opens over the title. */
-  declare private searchOpen: boolean;
-  declare private width: number | undefined;
 
   readonly #portlets = new ResourceController(this, loadPortlets);
   readonly #favorites = new ResourceController(this, loadFavorites);
   readonly #id = `esco-content-grid-${++grids}`;
-  #sentCategories = '[]';
+  readonly #grid = new ActorController(
+    this,
+    createGridMachine({
+      listen: (send) => this.#listen(send),
+      focusSearch: () => {
+        afterUpdate(this, () => {
+          this.renderRoot.querySelector<HTMLElement>('.filter input')?.focus();
+        });
+      },
+      tell: (detail) => {
+        // For an `<esco-content-grid-filter>` on the page
+        window.dispatchEvent(new CustomEvent('gridCategories', { detail }));
+      },
+      reload: () => {
+        if (this.portlets === undefined) {
+          this.#portlets.reload();
+        }
+        if (this.favorites === undefined) {
+          this.#favorites.reload();
+        }
+      },
+    }),
+  );
 
   static override styles = [
     ...EscoElement.styles,
@@ -308,29 +324,13 @@ export class EscoContentGrid extends EscoElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { search: '', category: '', searchOpen: false });
+    Object.assign(this, defaults(PROPERTIES));
     keepCardFocus(this);
-    onResize(this, () => {
-      this.width = this.clientWidth;
-    });
-  }
-
-  override connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener('gridNeedCategories', this.#onNeedCategories);
-    window.addEventListener('gridCategoryFilter', this.#onCategoryFilter);
-    window.addEventListener('gridFavoritesUpdated', this.#onFavoritesUpdated);
-  }
-
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    window.removeEventListener('gridNeedCategories', this.#onNeedCategories);
-    window.removeEventListener('gridCategoryFilter', this.#onCategoryFilter);
-    window.removeEventListener('gridFavoritesUpdated', this.#onFavoritesUpdated);
   }
 
   get #size(): ScreenSize {
-    return this.width === undefined ? this.parentScreenSize : screenSize(this.width);
+    const { width } = this.#grid.snapshot.context;
+    return width === undefined ? this.parentScreenSize : screenSize(width);
   }
 
   get #categories(): string[] {
@@ -354,9 +354,11 @@ export class EscoContentGrid extends EscoElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    if (JSON.stringify(this.#categories) !== this.#sentCategories) {
-      this.#sendCategories();
-    }
+    this.#grid.send({
+      type: 'categories',
+      categories: this.#categories,
+      isShared: this.useExternalFilter,
+    });
   }
 
   protected override render(): TemplateResult {
@@ -382,17 +384,20 @@ export class EscoContentGrid extends EscoElement {
 
   #renderTitle(size: ScreenSize): TemplateResult {
     const label = this.msg('services.filter');
-    return html`<div class="title ${this.searchOpen ? 'searching' : ''}">
+    const { snapshot } = this.#grid;
+    // On a narrow grid the search opens over the title
+    const isOpen = snapshot.matches('open');
+    return html`<div class="title ${isOpen ? 'searching' : ''}">
       <slot name="header-left"><h1>${this.heading || this.msg('services.title')}</h1></slot>
       <slot name="header-right">
-        <div class="filter ${this.searchOpen ? 'opened' : 'closed'}">
+        <div class="filter ${isOpen ? 'opened' : 'closed'}">
           <input
             type="text"
             aria-label=${label}
             placeholder=${label}
-            .value=${this.search}
+            .value=${snapshot.context.search}
             @input=${(event: Event) => {
-              this.search = fieldValue(event);
+              this.#grid.send({ type: 'search', search: fieldValue(event) });
             }}
           />
           ${this.#renderCategories('filter-categories')}
@@ -402,10 +407,12 @@ export class EscoContentGrid extends EscoElement {
                   type="button"
                   class="filter-toggle"
                   aria-label=${label}
-                  aria-expanded=${this.searchOpen ? 'true' : 'false'}
-                  @click=${this.#toggleSearch}
+                  aria-expanded=${isOpen ? 'true' : 'false'}
+                  @click=${() => {
+                    this.#grid.send({ type: 'toggleSearch' });
+                  }}
                 >
-                  ${this.searchOpen ? icons.close : icons.search}
+                  ${isOpen ? icons.close : icons.search}
                 </button>`
               : nothing
           }
@@ -415,17 +422,19 @@ export class EscoContentGrid extends EscoElement {
   }
 
   #renderCategories(className: string): TemplateResult {
-    return categorySelect(className, this.#categories, this.category, (category) => {
-      this.category = category;
+    const selected = this.#grid.snapshot.context.category;
+    return categorySelect(className, this.#categories, selected, (category) => {
+      this.#grid.send({ type: 'category', category });
     });
   }
 
   #renderCards(cardSize: CardSize): TemplateResult {
     const portlets = this.portlets ?? this.#portlets.data ?? NO_PORTLETS;
     const { problem } = this.#portlets;
+    const { category, search } = this.#grid.snapshot.context;
     const isLoading =
       this.portlets === undefined && this.#portlets.data === undefined && problem === undefined;
-    const shown = filterPortlets(portlets, this.category, this.search.trim());
+    const shown = filterPortlets(portlets, category, search.trim());
     const favorites = this.favorites ?? this.#favorites.data ?? [];
     let status = '';
     if (isLoading) {
@@ -467,18 +476,6 @@ export class EscoContentGrid extends EscoElement {
       </ul>`;
   }
 
-  readonly #toggleSearch = async (): Promise<void> => {
-    this.searchOpen = !this.searchOpen;
-    await this.updateComplete;
-    if (this.searchOpen) {
-      this.renderRoot.querySelector<HTMLElement>('.filter input')?.focus();
-    } else {
-      // A filter that nobody sees would only seem to lose cards
-      this.search = '';
-      this.category = '';
-    }
-  };
-
   readonly #onFavoriteSaved = (fname: string, favorite: boolean): void => {
     window.dispatchEvent(
       new CustomEvent('gridFavoritesUpdated', { bubbles: true, detail: this.#id }),
@@ -490,38 +487,43 @@ export class EscoContentGrid extends EscoElement {
     }
   };
 
-  /** Another element of the page changed the favorites. */
-  readonly #onFavoritesUpdated = (event: Event): void => {
-    if (detailOf(event) === this.#id) {
-      return;
-    }
-    if (this.portlets === undefined) {
-      this.#portlets.reload();
-    }
-    if (this.favorites === undefined) {
-      this.#favorites.reload();
-    }
+  readonly #listen = (send: (event: GridEvent) => void): (() => void) => {
+    const listening = new AbortController();
+    const { signal } = listening;
+    window.addEventListener(
+      'gridNeedCategories',
+      () => {
+        send({ type: 'asked', categories: this.#categories, isShared: this.useExternalFilter });
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'gridCategoryFilter',
+      (event) => {
+        const detail = detailOf(event);
+        if (this.useExternalFilter) {
+          send({ type: 'category', category: typeof detail === 'string' ? detail : '' });
+        }
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'gridFavoritesUpdated',
+      (event) => {
+        if (detailOf(event) !== this.#id) {
+          send({ type: 'changedElsewhere' });
+        }
+      },
+      { signal },
+    );
+    const stopSize = watchSize(this, () => {
+      send({ type: 'width', width: this.clientWidth });
+    });
+    return () => {
+      listening.abort();
+      stopSize();
+    };
   };
-
-  readonly #onCategoryFilter = (event: Event): void => {
-    const detail = detailOf(event);
-    if (this.useExternalFilter) {
-      this.category = typeof detail === 'string' ? detail : '';
-    }
-  };
-
-  readonly #onNeedCategories = (): void => {
-    this.#sendCategories();
-  };
-
-  /** Tells an `<esco-content-grid-filter>` on the page which categories there are. */
-  #sendCategories(): void {
-    const categories = this.#categories;
-    this.#sentCategories = JSON.stringify(categories);
-    if (this.useExternalFilter && categories.length > 0) {
-      window.dispatchEvent(new CustomEvent('gridCategories', { detail: categories }));
-    }
-  }
 }
 
 define('esco-content-grid', EscoContentGrid);

@@ -37,7 +37,7 @@ export abstract class DashboardElement extends LitElement {
   declare rawMarkup: boolean;
   declare customElements: string;
 
-  readonly #folders = new ResourceController(this, loadDashboard);
+  readonly #resource = new ResourceController(this, loadDashboard);
 
   static override styles = [
     noticeStyles,
@@ -71,7 +71,7 @@ export abstract class DashboardElement extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
-    this.#folders.request({
+    this.#resource.request({
       layoutUrl: this.layoutApiUrl,
       layoutDocUrl: this.useLayoutDocData ? this.layoutDocUrl : undefined,
       regionName: this.regionName,
@@ -81,17 +81,22 @@ export abstract class DashboardElement extends LitElement {
     });
   }
 
+  /** The folders of the region, once the portal has answered. */
+  protected get folders(): readonly Folder[] | undefined {
+    return this.#resource.data;
+  }
+
   protected abstract renderFolders(folders: readonly Folder[]): TemplateResult;
 
   protected override render(): TemplateResult {
-    const { data, problem, isLoading } = this.#folders;
+    const { data, problem, isLoading } = this.#resource;
     return html`<div class="dashboard" tabindex="-1" data-retry-focus>
       ${statusNotice(isLoading ? catalog.text('status.loading') : '')}
       ${
         problem === undefined
           ? nothing
           : problemNotice(catalog, problem, () => {
-              this.#folders.reload();
+              this.#resource.reload();
             })
       }
       ${

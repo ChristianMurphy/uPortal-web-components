@@ -1,4 +1,6 @@
 import type { LitElement, ReactiveController } from 'lit';
+import { ActorController } from '../state/actor-controller';
+import { createDropdownMachine, type DropdownEvent } from './dropdown.machine';
 
 /**
  * A button that opens something below it: it closes on Escape, on a click elsewhere, and when the
@@ -7,57 +9,74 @@ import type { LitElement, ReactiveController } from 'lit';
  */
 export class Dropdown implements ReactiveController {
   readonly #host: LitElement;
-  #isOpen = false;
+  readonly #actor: ActorController<ReturnType<typeof createDropdownMachine>>;
 
   constructor(host: LitElement) {
     this.#host = host;
+    this.#actor = new ActorController(
+      host,
+      createDropdownMachine({
+        listen: this.#listen,
+        focusButton: () => {
+          host.renderRoot.querySelector<HTMLElement>('[aria-expanded]')?.focus();
+        },
+      }),
+    );
     host.addController(this);
-    host.addEventListener('focusout', this.#onFocusout);
   }
 
   get isOpen(): boolean {
-    return this.#isOpen;
+    return this.#actor.snapshot.matches('open');
   }
 
   readonly toggle = (): void => {
-    this.#set(!this.#isOpen);
+    this.#actor.send({ type: 'toggle' });
   };
-
-  #set(isOpen: boolean): void {
-    if (isOpen !== this.#isOpen) {
-      this.#isOpen = isOpen;
-      this.#host.requestUpdate();
-    }
-  }
-
-  hostConnected(): void {
-    document.addEventListener('click', this.#onDocumentClick);
-    document.addEventListener('keydown', this.#onKeydown);
-    window.addEventListener('resize', this.#keepInView);
-  }
-
-  hostDisconnected(): void {
-    document.removeEventListener('click', this.#onDocumentClick);
-    document.removeEventListener('keydown', this.#onKeydown);
-    window.removeEventListener('resize', this.#keepInView);
-  }
 
   hostUpdated(): void {
     this.#keepInView();
   }
 
-  readonly #onDocumentClick = (event: MouseEvent): void => {
-    if (!event.composedPath().includes(this.#host)) {
-      this.#set(false);
-    }
-  };
-
-  readonly #onKeydown = (event: KeyboardEvent): void => {
-    // Also when the page has prevented the key's default, as the portal's header does
-    if (event.key === 'Escape' && this.#isOpen) {
-      this.#set(false);
-      this.#host.renderRoot.querySelector<HTMLElement>('[aria-expanded]')?.focus();
-    }
+  readonly #listen = (send: (event: DropdownEvent) => void): (() => void) => {
+    const listening = new AbortController();
+    const { signal } = listening;
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (!event.composedPath().includes(this.#host)) {
+          send({ type: 'leave' });
+        }
+      },
+      { signal },
+    );
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        // Also when the page has prevented the key's default, as the portal's header does
+        if (event.key === 'Escape') {
+          send({ type: 'escape' });
+        }
+      },
+      { signal },
+    );
+    this.#host.addEventListener(
+      'focusout',
+      ({ relatedTarget }) => {
+        // A click on plain text gives the focus to what is around the menu, such as <main tabindex="-1">
+        if (
+          relatedTarget instanceof Node &&
+          !this.#host.contains(relatedTarget) &&
+          !this.#isIn(relatedTarget)
+        ) {
+          send({ type: 'leave' });
+        }
+      },
+      { signal },
+    );
+    window.addEventListener('resize', this.#keepInView, { signal });
+    return () => {
+      listening.abort();
+    };
   };
 
   /** Moves the menu sideways when a part of it would be outside a narrow window. */
@@ -83,15 +102,4 @@ export class Dropdown implements ReactiveController {
     }
     return inside;
   }
-
-  readonly #onFocusout = ({ relatedTarget }: FocusEvent): void => {
-    // A click on plain text gives the focus to what is around the menu, such as <main tabindex="-1">
-    if (
-      relatedTarget instanceof Node &&
-      !this.#host.contains(relatedTarget) &&
-      !this.#isIn(relatedTarget)
-    ) {
-      this.#set(false);
-    }
-  };
 }

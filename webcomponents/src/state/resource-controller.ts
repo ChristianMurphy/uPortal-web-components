@@ -8,7 +8,6 @@ import { createResourceMachine, type Load } from './resource.machine';
  */
 export class ResourceController<TRequest extends object, TData> {
   readonly #actor: ActorController<ReturnType<typeof createResourceMachine<TRequest, TData>>>;
-  #requested: string | undefined;
 
   constructor(host: ReactiveControllerHost & EventTarget, load: Load<TRequest, TData>) {
     const logged: Load<TRequest, TData> = async (request, signal) => {
@@ -26,11 +25,7 @@ export class ResourceController<TRequest extends object, TData> {
   }
 
   request(request: TRequest): void {
-    const key = JSON.stringify(request);
-    if (key !== this.#requested) {
-      this.#requested = key;
-      this.#actor.send({ type: 'load', request });
-    }
+    this.#actor.send({ type: 'load', request });
   }
 
   reload(): void {

@@ -8,7 +8,9 @@ import { fetchJson } from '../../lib/portal-api';
 import { defaults, restoreDefaults, text } from '../../lib/properties';
 import { safeUrl } from '../../lib/safe-url';
 import { STATUS_TEXTS } from '../../lib/status-texts';
+import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { topicsMachine } from './topics.machine';
 
 interface Topic {
   readonly title: string;
@@ -50,15 +52,14 @@ async function loadTopics(
 
 /** `<sidebar-nav>`: topics with links, from a JSON file. Each topic opens and closes by itself. */
 export class SidebarNav extends LitElement {
-  static override properties = { ...PROPERTIES, open: { state: true } };
+  static override properties = PROPERTIES;
 
   declare linkDataUrl: string;
   /** The name of the navigation, for a page with more than one. */
   declare label: string;
-  /** The numbers of the open topics. */
-  declare private open: ReadonlySet<number>;
 
   readonly #topics = new ResourceController(this, loadTopics);
+  readonly #open = new ActorController(this, topicsMachine);
 
   static override styles = [
     noticeStyles,
@@ -162,15 +163,13 @@ export class SidebarNav extends LitElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { open: new Set() });
+    Object.assign(this, defaults(PROPERTIES));
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
-    if (changed.has('linkDataUrl')) {
-      this.open = new Set();
-    }
+    this.#open.send({ type: 'source', source: this.linkDataUrl });
     if (this.linkDataUrl) {
       this.#topics.request({ url: this.linkDataUrl });
     } else if (changed.has('linkDataUrl')) {
@@ -203,7 +202,7 @@ export class SidebarNav extends LitElement {
   }
 
   #renderTopic({ title, links }: Topic, index: number): TemplateResult {
-    const isOpen = this.open.has(index);
+    const isOpen = this.#open.snapshot.context.open.includes(index);
     return html`<div class="accordion">
       <button
         type="button"
@@ -211,11 +210,7 @@ export class SidebarNav extends LitElement {
         aria-expanded=${isOpen ? 'true' : 'false'}
         aria-controls="topic-${index}"
         @click=${() => {
-          const open = new Set(this.open);
-          if (!open.delete(index)) {
-            open.add(index);
-          }
-          this.open = open;
+          this.#open.send({ type: 'toggle', topic: index });
         }}
       >
         <span>${title || catalog.text('label')}</span>${icons.chevronDown}

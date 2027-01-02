@@ -1,0 +1,42 @@
+/**
+ * The states of a button that opens something below it, as an XState machine.
+ *
+ * ```
+ * closed   "toggle" opens it
+ * open     listens to the page; "toggle", "leave" and "escape" close it
+ * ```
+ *
+ * After Escape the focus goes back to the button.
+ */
+import { fromCallback, setup } from 'xstate';
+
+export type DropdownEvent = { type: 'toggle' } | { type: 'leave' } | { type: 'escape' };
+
+export interface DropdownEffects {
+  /** Tells when the user goes elsewhere, until the function it returns is called. */
+  readonly listen: (send: (event: DropdownEvent) => void) => () => void;
+  readonly focusButton: () => void;
+}
+
+export function createDropdownMachine({ listen, focusButton }: DropdownEffects) {
+  return setup({
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
+    types: {} as { events: DropdownEvent },
+    actors: { listen: fromCallback<DropdownEvent>(({ sendBack }) => listen(sendBack)) },
+    actions: { focusButton },
+  }).createMachine({
+    id: 'dropdown',
+    initial: 'closed',
+    states: {
+      closed: { on: { toggle: 'open' } },
+      open: {
+        invoke: { src: 'listen' },
+        on: {
+          toggle: 'closed',
+          leave: 'closed',
+          escape: { target: 'closed', actions: 'focusButton' },
+        },
+      },
+    },
+  });
+}

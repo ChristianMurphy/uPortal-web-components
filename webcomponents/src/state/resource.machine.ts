@@ -9,9 +9,9 @@
  * failed       `problem` says why; "reload" tries again
  * ```
  *
- * `load` starts over for another request, such as another address. An answer to an earlier request
- * is ignored, because leaving the state stops the actor that waits for it. When a refresh fails, the
- * data stays as it was.
+ * `load` starts over for another request, such as another address, and does nothing for the same. An
+ * answer to an earlier request is ignored, because leaving the state stops the actor that waits for
+ * it. When a refresh fails, the data stays as it was.
  */
 import { assign, fromPromise, setup } from 'xstate';
 import { problemKind, type ProblemKind } from '../lib/portal-api';
@@ -49,6 +49,8 @@ export function createResourceMachine<TRequest, TData>(load: Load<TRequest, TDat
     initial: 'idle',
     on: {
       load: {
+        guard: ({ context, event }) =>
+          JSON.stringify(event.request) !== JSON.stringify(context.request),
         target: '.loading',
         actions: assign({
           request: ({ event }) => event.request,

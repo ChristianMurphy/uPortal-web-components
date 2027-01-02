@@ -73,12 +73,17 @@ function runNext(): void {
   }
 }
 
-/** Runs work again later when it failed only because of others: once, and one after the other. */
-export function runAgain(error: unknown, work: () => void): void {
-  if (error instanceof TooLongError && error.canRetry) {
+/**
+ * Runs work again later when it failed only because of others: once, and one after the other. Tells
+ * whether it will.
+ */
+export function runAgain(error: unknown, work: () => void): boolean {
+  const canRetry = error instanceof TooLongError && error.canRetry;
+  if (canRetry) {
     queue.push(work);
     if (queue.length === 1) {
       setTimeout(runNext, PAUSE);
     }
   }
+  return canRetry;
 }

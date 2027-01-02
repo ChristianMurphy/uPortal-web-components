@@ -5,12 +5,14 @@ import { Catalog } from '../../lib/messages';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { addPageStyles } from '../../lib/page-styles';
 import { defaults, flag, number, restoreDefaults, text } from '../../lib/properties';
-import { onResize } from '../../lib/resize';
+import { watchSize } from '../../lib/resize';
 import { safeUrl } from '../../lib/safe-url';
 import { Slider, type Direction } from '../../lib/slider';
 import { STATUS_TEXTS } from '../../lib/status-texts';
 import { styles } from '../../lib/styles';
+import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { createCarouselMachine } from './carousel.machine';
 import { loadItems, type CarouselItem, type SourceType } from './carousel-api';
 import { carouselStyles, pageCardRules } from './carousel-styles';
 import { isHero, parseOptions, resolveOptions, type SlickOptions } from './slick-options';
@@ -73,11 +75,7 @@ function isSource(type: string): type is SourceType {
  * the number of the slide at the start, counted from 0, when that is another one.
  */
 export class ContentCarousel extends LitElement {
-  static override properties = {
-    ...PROPERTIES,
-    paused: { state: true },
-    announcement: { state: true },
-  };
+  static override properties = PROPERTIES;
 
   declare type: string;
   declare source: string;
@@ -90,10 +88,6 @@ export class ContentCarousel extends LitElement {
   declare heading: string;
   declare headingLevel: number;
   declare emptyText: string;
-  /** The user stopped the slides that move by themselves. */
-  declare private paused: boolean;
-  /** Tells a screen reader where a button moved the slides to. */
-  declare private announcement: string;
 
   readonly #items = new ResourceController(this, loadItems);
   readonly #slider = new Slider(
@@ -102,41 +96,67 @@ export class ContentCarousel extends LitElement {
     () => this.#slideElements(),
     { loops: () => this.#options.infinite, draggable: () => this.#options.draggable },
   );
+  /** The options as they were read, to read them once. */
   #settings: Readonly<Record<string, unknown>> = {};
-  #options: SlickOptions = resolveOptions({}, 0, 0);
-  #shownItems: unknown;
-  /** Whether the slides still have to go to `initialSlide`; hidden ones cannot. */
-  #isAtStart = false;
-  /** How many slides there were at the last try. */
-  #triedWith = 0;
-  #reported = 0;
-  #timer: ReturnType<typeof setInterval> | undefined;
-  #timerSpeed: number | undefined;
+  readonly #carousel = new ActorController(
+    this,
+    createCarouselMachine(resolveOptions({}, 0, 0), {
+      place: () => {
+        const { initialSlide } = this.#options;
+        const isThere = this.#slider.goTo(initialSlide, { instant: true });
+        const { count } = this.#slider;
+        // The page's own slides can come one by one, but not after the user has moved them
+        const isAll = this.#sourceType !== 'passthrough' || count > initialSlide;
+        this.#carousel.send({ type: 'tried', isThere, isAll, count });
+      },
+      go: ({ index, direction, takesFocus }) => {
+        if (takesFocus) {
+          this.#focusSlide(index);
+        }
+        this.#slider.goTo(index, { direction });
+      },
+      report: (detail) => {
+        this.dispatchEvent(new CustomEvent('slide-change', { detail }));
+      },
+      autoplay: (speed, send) => {
+        const timer = setInterval(() => {
+          // Not while the user is at the slides, or wants no motion
+          const busy = this.matches(':hover, :focus-within') || document.hidden;
+          const index = busy || !this.#playsByItself ? undefined : this.#neighbor('next');
+          if (index !== undefined) {
+            send({ type: 'go', index, direction: 'next' });
+          }
+        }, speed);
+        return () => {
+          clearInterval(timer);
+        };
+      },
+      watchSizes: () => {
+        window.addEventListener('resize', this.#onLayout);
+        const stop = watchSize(this, this.#onLayout);
+        return () => {
+          window.removeEventListener('resize', this.#onLayout);
+          stop();
+        };
+      },
+    }),
+  );
 
   static override styles = [noticeStyles, focusStyles, carouselStyles];
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { paused: false, announcement: '' });
-    onResize(this, () => {
-      this.requestUpdate();
-    });
+    Object.assign(this, defaults(PROPERTIES));
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener('resize', this.#onWindowResize);
-  }
-
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    window.removeEventListener('resize', this.#onWindowResize);
-    this.#setTimer(undefined);
-  }
-
-  readonly #onWindowResize = (): void => {
+  /** What fits, and where the slides are, can be different now. */
+  readonly #onLayout = (): void => {
     this.requestUpdate();
   };
+
+  get #options(): SlickOptions {
+    return this.#carousel.snapshot.context.options;
+  }
 
   get #sourceType(): string {
     return this.type.toLowerCase();
@@ -154,7 +174,10 @@ export class ContentCarousel extends LitElement {
     if (changed.has('slickOptions')) {
       this.#settings = parseOptions(this.slickOptions);
     }
-    this.#options = resolveOptions(this.#settings, window.innerWidth, this.clientWidth);
+    this.#carousel.send({
+      type: 'options',
+      options: resolveOptions(this.#settings, window.innerWidth, this.clientWidth),
+    });
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -162,36 +185,14 @@ export class ContentCarousel extends LitElement {
     if (this.#sourceType === 'passthrough') {
       addPageStyles(this, pageCardRules);
     }
-    const items = this.#items.data;
-    if (items !== this.#shownItems) {
-      this.#shownItems = items;
-      this.#isAtStart = false;
-      this.#triedWith = 0;
-    }
-    if (this.#triedWith > 0 && this.#slider.wasMoved) {
-      this.#isAtStart = true;
-    }
-    if (!this.#isAtStart && this.#slider.count !== this.#triedWith) {
-      const { initialSlide } = this.#options;
-      const isThere = this.#slider.goTo(initialSlide, { instant: true });
-      this.#triedWith = isThere ? this.#slider.count : 0;
-      // The page's own slides can come one by one, but not after the user has moved them
-      const isAll = this.#sourceType !== 'passthrough' || this.#slider.count > initialSlide;
-      this.#isAtStart = isThere && isAll;
-    }
-    const { index } = this.#slider.state;
-    if (index !== this.#reported) {
-      this.#reported = index;
-      this.dispatchEvent(new CustomEvent('slide-change', { detail: index }));
-    }
-    if (this.announcement && this.#slider.count === 0) {
-      this.announcement = '';
-    }
-    this.#setTimer(
-      this.#playsByItself && !this.paused && this.#slider.state.last > 0
-        ? this.#options.autoplaySpeed
-        : undefined,
-    );
+    this.#carousel.send({ type: 'items', items: this.#items.data });
+    const { count, wasMoved } = this.#slider;
+    this.#carousel.send({ type: 'place', count, wasMoved });
+    // The slides may just have gone to their place
+    const { index, last } = this.#slider.state;
+    this.#carousel.send({ type: 'at', index });
+    const speed = this.#playsByItself && last > 0 ? this.#options.autoplaySpeed : undefined;
+    this.#carousel.send({ type: 'play', speed });
   }
 
   get #playsByItself(): boolean {
@@ -201,6 +202,7 @@ export class ContentCarousel extends LitElement {
   protected override render(): TemplateResult {
     const { arrows, dots, swipe } = this.#options;
     const arrowColor = getComputedStyle(this).getPropertyValue('--cc-slick-arrow-fg-color');
+    const { announcement } = this.#carousel.snapshot.context;
     const classes = [
       'slick-container',
       arrows || dots ? '' : 'without-buttons',
@@ -222,7 +224,7 @@ export class ContentCarousel extends LitElement {
           }</slot
         >
         ${statusNotice(
-          this.#isLoading ? catalog.text('status.loading') : this.announcement,
+          this.#isLoading ? catalog.text('status.loading') : announcement,
           this.#isLoading,
         )}
         ${this.#renderContent()}
@@ -239,7 +241,7 @@ export class ContentCarousel extends LitElement {
     const type = this.#sourceType;
     if (type === 'passthrough') {
       return this.#renderSlides(
-        html`<div class="slick-track"><slot @slotchange=${this.#onWindowResize}></slot></div>`,
+        html`<div class="slick-track"><slot @slotchange=${this.#onLayout}></slot></div>`,
       );
     }
     const { data, problem } = this.#items;
@@ -328,15 +330,16 @@ export class ContentCarousel extends LitElement {
   }
 
   #renderAutoplay(): TemplateResult {
+    const isPaused = this.#carousel.snapshot.matches({ motion: 'paused' });
     return html`<button
       type="button"
       class="slick-autoplay"
-      aria-label=${catalog.text(this.paused ? 'play' : 'pause')}
+      aria-label=${catalog.text(isPaused ? 'play' : 'pause')}
       @click=${() => {
-        this.paused = !this.paused;
+        this.#carousel.send({ type: 'togglePause' });
       }}
     >
-      ${this.paused ? icons.play : icons.pause}
+      ${isPaused ? icons.play : icons.pause}
     </button>`;
   }
 
@@ -409,12 +412,22 @@ export class ContentCarousel extends LitElement {
     }
   }
 
-  #move(index: number | undefined, direction?: Direction): void {
+  #move(index: number | undefined, direction?: Direction, takesFocus = false): void {
     if (index !== undefined) {
-      this.#isAtStart = true;
-      this.#slider.goTo(index, { direction });
-      this.announcement = this.#position(index);
+      this.#carousel.send({
+        type: 'go',
+        index,
+        direction,
+        text: this.#position(index),
+        takesFocus,
+      });
     }
+  }
+
+  #focusSlide(index: number): void {
+    const link =
+      this.#slideElements()[index]?.querySelector<HTMLElement>('a[href]:not([tabindex])');
+    link?.focus({ preventScroll: true });
   }
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
@@ -433,37 +446,10 @@ export class ContentCarousel extends LitElement {
     if (event.key === forward || event.key === backward) {
       event.preventDefault();
       const direction = event.key === forward ? 'next' : 'previous';
-      const target = this.#neighbor(direction);
-      if (slide && target !== undefined) {
-        // The focus goes along, else it would stay on a link out of view
-        const link =
-          this.#slideElements()[target]?.querySelector<HTMLElement>('a[href]:not([tabindex])');
-        link?.focus({ preventScroll: true });
-      }
-      this.#move(target, direction);
+      // The focus goes along, else it would stay on a link out of view
+      this.#move(this.#neighbor(direction), direction, slide !== null);
     }
   };
-
-  /** Moves the slides every `speed` milliseconds, unless the user is at them or wants no motion. */
-  #setTimer(speed: number | undefined): void {
-    if (speed === this.#timerSpeed) {
-      return;
-    }
-    this.#timerSpeed = speed;
-    clearInterval(this.#timer);
-    if (speed !== undefined) {
-      this.#timer = setInterval(() => {
-        const busy = this.matches(':hover, :focus-within') || document.hidden;
-        if (!busy && this.#playsByItself) {
-          const next = this.#neighbor('next');
-          if (next !== undefined) {
-            this.#isAtStart = true;
-            this.#slider.goTo(next, { direction: 'next' });
-          }
-        }
-      }, speed);
-    }
-  }
 }
 
 function renderCard(item: CarouselItem): TemplateResult {

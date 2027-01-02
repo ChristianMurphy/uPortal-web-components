@@ -3,10 +3,11 @@ import { repeat } from 'lit/directives/repeat.js';
 import { define } from '../../lib/define';
 import * as icons from '../../lib/icons';
 import { choice, data, defaults, flag, text } from '../../lib/properties';
-import { onResize } from '../../lib/resize';
+import { watchSize } from '../../lib/resize';
 import { portletLink, type Portlet } from '../../lib/registry';
 import { Slider } from '../../lib/slider';
 import { styles } from '../../lib/styles';
+import { WatchController } from '../../state/watch-controller';
 import { FAVORITES_URL, PORTAL_CONTEXT, USER_INFO_URL } from './esco-api';
 import { EscoElement } from './esco-element';
 import { CARD_SIZES, favoritesSize, SCREEN_SIZES, type CardSize, type ScreenSize } from './sizes';
@@ -41,7 +42,6 @@ export class EscoContentFavorites extends EscoElement {
   static override properties = {
     ...EscoElement.properties,
     ...PROPERTIES,
-    width: { state: true },
   };
 
   declare backgroundColor: string;
@@ -60,8 +60,12 @@ export class EscoContentFavorites extends EscoElement {
   /** The favorites are not there yet, so there is no reason to say that there are none. */
   declare isLoading: boolean;
   declare callAfterAction: FavoriteCallback;
-  declare private width: number;
 
+  readonly #width = new WatchController(this, 0, (tell) =>
+    watchSize(this, () => {
+      tell(this.clientWidth);
+    }),
+  );
   readonly #slider = new Slider(
     this,
     () => this.renderRoot.querySelector<HTMLElement>('.swiper-container'),
@@ -193,16 +197,13 @@ export class EscoContentFavorites extends EscoElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { width: 0 });
+    Object.assign(this, defaults(PROPERTIES));
     keepCardFocus(this, () => this.renderRoot.querySelector('h1'));
-    onResize(this, () => {
-      this.width = this.clientWidth;
-    });
   }
 
   get #size(): CardSize {
     return this.portletCardSize === 'auto'
-      ? favoritesSize(this.parentScreenSize, this.width)
+      ? favoritesSize(this.parentScreenSize, this.#width.value)
       : this.portletCardSize;
   }
 

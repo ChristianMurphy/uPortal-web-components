@@ -1,4 +1,6 @@
-import type { LitElement, ReactiveController } from 'lit';
+import type { LitElement } from 'lit';
+import { ActorController } from '../state/actor-controller';
+import { createFillMachine } from '../state/fill.machine';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
 import { parseHtml } from './parse-html';
@@ -72,16 +74,39 @@ async function loadStyle({ css, href = '' }: FoundStyle) {
   return css === undefined ? fetchStyles(href) : { css, base: document.baseURI };
 }
 
+/** Cleans a style sheet, later when only others used up the time. Undefined when it cannot be. */
+async function cleanStyle(
+  { css, base }: { readonly css: string; readonly base: string },
+  signal: AbortSignal,
+  isAgain = false,
+): Promise<CSSStyleSheet | undefined> {
+  try {
+    return cleanCss(css, base, '.foreign-content', startWork(isAgain));
+  } catch (error) {
+    console.error(error);
+    return new Promise((resolve) => {
+      const isQueued = runAgain(error, () => {
+        resolve(signal.aborted ? undefined : cleanStyle({ css, base }, signal, true));
+      });
+      if (!isQueued) {
+        resolve(undefined);
+      }
+    });
+  }
+}
+
 /**
  * Fills the element with the class `foreign-content` in a component's shadow root with markup from
  * elsewhere: cleaned, or as it is when the page wants it raw. The nodes stay until the markup or an
  * option changes, so a form keeps what the user typed.
  */
-export class Markup implements ReactiveController {
+export class Markup {
   readonly #host: LitElement;
   readonly #failure: () => string;
-  #filled: Element | undefined;
-  #shown = '';
+  readonly #actor: ActorController<
+    ReturnType<typeof createFillMachine<readonly FoundStyle[]>>,
+    undefined
+  >;
   /** The style sheets of the markup, among those of the component and of elements in the markup. */
   #sheets: readonly CSSStyleSheet[] = [];
 
@@ -89,96 +114,81 @@ export class Markup implements ReactiveController {
   constructor(host: LitElement, failure: () => string) {
     this.#host = host;
     this.#failure = failure;
-    host.addController(this);
+    this.#actor = new ActorController(
+      host,
+      createFillMachine<readonly FoundStyle[]>((styles = [], signal) =>
+        this.#showStyles(styles, signal),
+      ),
+      // It fills an element that is there, so the host has nothing to render
+      { selector: () => undefined },
+    );
   }
 
-  // A controller has to have a method of its life cycle
-  hostConnected(): void {}
-
   /** For `updated`: the content that the component rendered an element for. */
-  show(html: string, options: MarkupOptions, isAgain = false): void {
-    const root = this.#host.renderRoot;
-    const element = root.querySelector('.foreign-content');
-    const shown = JSON.stringify([html, options]);
-    if (
-      !element ||
-      !(root instanceof ShadowRoot) ||
-      (element === this.#filled && shown === this.#shown)
-    ) {
-      return;
+  show(html: string, options: MarkupOptions): void {
+    const element = this.#host.renderRoot.querySelector('.foreign-content');
+    if (element) {
+      this.#actor.send({
+        type: 'fill',
+        values: [element, JSON.stringify([html, options])],
+        make: (isAgain) => this.#fill(element, html, options, isAgain),
+      });
     }
-    this.#filled = element;
-    this.#shown = shown;
-    this.#adopt(root, []);
+  }
+
+  /** Gives the style sheets that the markup has. */
+  #fill(
+    element: Element,
+    html: string,
+    options: MarkupOptions,
+    isAgain: boolean,
+  ): readonly FoundStyle[] {
+    this.#adopt([]);
     if (options.isRaw) {
       element.innerHTML = html;
-      return;
+      return [];
     }
-    let parsed: DocumentFragment;
     try {
       const checkTime = startWork(isAgain);
-      parsed = parseHtml(html, checkTime);
+      const parsed = parseHtml(html, checkTime);
       element.replaceChildren(clean(parsed, options, false, checkTime));
+      return options.isOwn ? stylesIn(parsed) : [];
     } catch (error) {
-      console.error(error);
       const notice = document.createElement('p');
       notice.className = 'notice';
       notice.setAttribute('role', 'alert');
       notice.textContent = this.#failure();
       element.replaceChildren(notice);
-      runAgain(error, () => {
-        if (this.#shown === shown && this.#filled === element) {
-          this.#shown = '';
-          this.show(html, options, true);
-        }
-      });
-      return;
-    }
-    if (options.isOwn) {
-      this.#showStyles(
-        root,
-        stylesIn(parsed),
-        () => this.#shown === shown && this.#filled === element,
-      );
+      throw error;
     }
   }
 
   /** Adopts each style sheet as soon as it is there, in the order of the markup. */
-  #showStyles(root: ShadowRoot, styles: readonly FoundStyle[], isShown: () => boolean): void {
+  async #showStyles(styles: readonly FoundStyle[], signal: AbortSignal): Promise<void> {
     const found = styles
       // The last of the same counts
       .filter((style, index) => !styles.slice(index + 1).some((later) => isSame(style, later)))
       .slice(0, SHEETS);
     const sheets: (CSSStyleSheet | undefined)[] = found.map(() => undefined);
-    for (const [index, style] of found.entries()) {
-      const add = (loaded: Awaited<ReturnType<typeof loadStyle>>, isAgain = false) => {
-        if (!loaded || !isShown()) {
-          return;
-        }
-        try {
-          const sheet = cleanCss(loaded.css, loaded.base, '.foreign-content', startWork(isAgain));
+    await Promise.all(
+      found.map(async (style, index) => {
+        const loaded = await loadStyle(style).catch(console.error);
+        const sheet = loaded && !signal.aborted ? await cleanStyle(loaded, signal) : undefined;
+        if (sheet && !signal.aborted) {
           sheet.media.mediaText = style.media;
           sheets[index] = sheet;
-          this.#adopt(
-            root,
-            sheets.filter((known) => known !== undefined),
-          );
-        } catch (error) {
-          console.error(error);
-          runAgain(error, () => {
-            add(loaded, true);
-          });
+          this.#adopt(sheets.filter((known) => known !== undefined));
         }
-      };
-      loadStyle(style).then((loaded) => {
-        add(loaded);
-      }, console.error);
-    }
+      }),
+    );
   }
 
-  #adopt(root: ShadowRoot, sheets: readonly CSSStyleSheet[]): void {
-    const others = root.adoptedStyleSheets.filter((sheet) => !this.#sheets.includes(sheet));
-    this.#sheets = sheets;
-    root.adoptedStyleSheets = [...others, ...sheets];
+  #adopt(sheets: readonly CSSStyleSheet[]): void {
+    const root = this.#host.shadowRoot;
+    if (root) {
+      const others = root.adoptedStyleSheets.filter((sheet) => !this.#sheets.includes(sheet));
+      this.#sheets = sheets;
+      root.adoptedStyleSheets = [...others, ...sheets];
+    }
   }
 }
