@@ -11,6 +11,7 @@ import { mayReceiveToken } from '../../lib/token-origins';
 import { ActorController } from '../../state/actor-controller';
 import { createFillMachine } from '../../state/fill.machine';
 import { ResourceController } from '../../state/resource-controller';
+import { sendCurrent } from '../../state/send-current';
 import {
   catalog,
   contentStyles,
@@ -33,6 +34,11 @@ function readConfig(value: unknown): JsonObject {
     console.error('content-widget-renderer: config is not JSON');
     return {};
   }
+}
+
+interface Made {
+  readonly html: string;
+  readonly options: MarkupOptions;
 }
 
 const PROPERTIES = {
@@ -67,8 +73,8 @@ export class WidgetRenderer extends LitElement {
 
   readonly #content = new ResourceController(this, loadData);
   readonly #markup = new Markup(this, () => catalog.text('status.failed'));
-  /** What the template makes; no result when it cannot be filled. */
-  readonly #made = new ActorController(this, createFillMachine<string>());
+  /** What the template makes, with the options it was made for; no result when it cannot be filled. */
+  readonly #made = new ActorController(this, createFillMachine<Made>());
   /** The config as it was read, to read it once. */
   #settings: JsonObject = {};
 
@@ -146,26 +152,31 @@ export class WidgetRenderer extends LitElement {
     const options = this.#options;
     const { template, type } = this;
     const config = this.#settings;
-    this.#made.send({
+    sendCurrent(this.#made, {
       type: 'fill',
       values: [template, config, type, content, ...Object.values(options)],
-      make: (isAgain) =>
-        this.url && loaded === undefined
-          ? ''
-          : renderTemplate(
-              template,
-              { $root: { tabContext: type }, content, config },
-              options.isRaw
-                ? undefined
-                : (markup, isInForm, checkTime) => cleanPart(markup, options, isInForm, checkTime),
-              startWork(isAgain),
-            ),
+      make: (isAgain) => ({
+        options,
+        html:
+          this.url && loaded === undefined
+            ? ''
+            : renderTemplate(
+                template,
+                { $root: { tabContext: type }, content, config },
+                options.isRaw
+                  ? undefined
+                  : (markup, isInForm, checkTime) =>
+                      cleanPart(markup, options, isInForm, checkTime),
+                startWork(isAgain),
+              ),
+      }),
     });
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    this.#markup.show(this.#made.snapshot.context.result ?? '', this.#options);
+    const made = this.#made.snapshot.context.result;
+    this.#markup.show(made?.html ?? '', made?.options ?? this.#options);
   }
 
   protected override render(): TemplateResult {

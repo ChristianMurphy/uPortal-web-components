@@ -60,8 +60,8 @@ What a component remembers, waits for or listens to is in an XState machine, and
 it:
 
 - A function makes each machine from its effects, as `createDropdownMachine({ listen, focusButton })`.
-  The machine decides, and a test runs without a page. An effect that lasts returns the function that stops
-  it, and the machine invokes it in the states that need it.
+  The machine decides, and a test runs without a page. An effect that lasts returns the function that
+  stops it, and the machine invokes it in the states that need it.
 - The element runs the machine with `ActorController`. It sends the properties that matter to the
   machine as events from `willUpdate`, and what it has rendered from `updated`.
 - `render` reads the properties and the snapshot. An element has no `state: true` and no private field
@@ -70,19 +70,28 @@ it:
   event that the machine emits, with a function in `effects`. Lit runs these before `updated`.
 - `ResourceController` is for data of the portal, and `WatchController` for one value that the browser
   tells, such as a width.
+- What an element sends from `willUpdate` or `updated` goes through `sendCurrent`. An element can still
+  render after it has left the page, and its snapshot is an old one then. So a result in the context
+  has with it what it was made for, as the options of cleaned markup.
 
 These stay outside the machines:
 
-- Elements, their measurements and the styles to put back. XState looks through the whole context when
+- Elements, the layout measured from them, the styles to put back and the style sheets of markup. XState looks through the whole context when
   an element moves in the page. An object that a page made can be in it as a `Held` value.
 - The parsed form of a property, which changes with the property alone.
 - What all elements of a page share, such as the saves under way and the time for cleaning markup.
 
-In a machine with parallel parts, `reenter` on a part starts the other parts over as well, and a part
-that has a handler for an event hides the one of the whole machine. A delayed transition (`after`) is
-lost when the element moves in the page, and an unfinished promise runs again: use a timer in a
-`fromCallback`, and keep what may happen only once, such as saving a favorite, out of a promise of the
-machine.
+Each of these has led to a mistake:
+
+- An event that an element sends after each render has to change nothing when it says the same again,
+  or the element renders forever. A guard does that.
+- In a machine with parallel parts, `reenter` on a part starts the other parts over as well, and a part
+  that takes an event keeps it from the handler of the whole machine.
+- A machine stops when an effect throws, and doesn't start again. One that lets the page move the element loses what
+  its event has changed, because the machine keeps that only after its effects.
+- A delayed transition (`after`) is lost when the element moves in the page: use a timer in a
+  `fromCallback`. An unfinished promise runs again. Something that must happen only once, such as
+  saving a favorite, has to start outside the machine.
 
 Texts are in English and French, and those of all components but the esco elements also in Spanish.
 A component takes the language from `<html lang>`.

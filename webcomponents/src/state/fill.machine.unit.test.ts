@@ -63,19 +63,37 @@ describe('the fill machine', () => {
     expect(actor.getSnapshot().context.result).toBe('new');
   });
 
-  it('stops what goes on with an earlier result', async () => {
-    const signals: AbortSignal[] = [];
-    const finish = vi.fn<Finish<string>>(async (_, signal) => {
-      signals.push(signal);
-    });
+  it('goes on with each result, and is done when that is over', async () => {
+    const waiting: (() => void)[] = [];
+    const finish = vi.fn<Finish<string>>(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(resolve);
+        }),
+    );
     const actor = createActor(createFillMachine<string>(finish)).start();
     actor.send({ type: 'fill', values: ['a'], make: () => 'one' });
     actor.send({ type: 'fill', values: ['b'], make: () => 'two' });
-    expect(finish.mock.calls.map(([result]) => result)).toEqual(['one', 'two']);
-    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
-    await vi.waitFor(() => {
-      expect(actor.getSnapshot().value).toBe('done');
+    expect(finish.mock.calls).toEqual([['one'], ['two']]);
+    waiting[0]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(actor.getSnapshot().value).toBe('finishing');
+    waiting[1]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(actor.getSnapshot().value).toBe('done');
+  });
+
+  it('gives other values a first try of their own after a second try', () => {
+    const actor = createActor(createFillMachine<string>()).start();
+    actor.send({
+      type: 'fill',
+      values: ['a'],
+      make: (isAgain) => (isAgain ? 'late' : tooLong(false)),
     });
+    vi.advanceTimersByTime(5000);
+    const make = vi.fn<Make<string>>(() => 'new');
+    actor.send({ type: 'fill', values: ['b'], make });
+    expect(make).toHaveBeenCalledExactlyOnceWith(false);
   });
 
   it('survives a move with values that hold themselves, without making the result again', () => {

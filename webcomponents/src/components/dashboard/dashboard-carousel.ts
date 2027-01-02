@@ -7,6 +7,7 @@ import '../content-carousel/content-carousel';
 import type { ContentCarousel } from '../content-carousel/content-carousel';
 import { parseOptions } from '../content-carousel/slick-options';
 import { ActorController } from '../../state/actor-controller';
+import { sendCurrent } from '../../state/send-current';
 import type { Folder } from './dashboard-api';
 import { DashboardElement } from './dashboard-element';
 import { slideMachine } from './slide.machine';
@@ -132,7 +133,7 @@ export class DashboardCarousel extends DashboardElement {
     if (changed.has('slickOptions')) {
       this.#settings = parseOptions(this.slickOptions);
     }
-    this.#slide.send({ type: 'folders', folders: this.folders });
+    sendCurrent(this.#slide, { type: 'folders', folders: this.folders });
   }
 
   protected override renderFolders(folders: readonly Folder[]): TemplateResult {

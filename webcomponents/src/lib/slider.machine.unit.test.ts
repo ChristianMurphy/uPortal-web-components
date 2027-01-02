@@ -237,6 +237,41 @@ describe('the slider machine', () => {
       wasMoved: true,
     });
   });
+
+  it('starts the moment over when it has to wait again', () => {
+    const { actor, effects } = slider();
+    actor.send({ type: 'wait' });
+    vi.advanceTimersByTime(100);
+    actor.send({ type: 'wait' });
+    vi.advanceTimersByTime(100);
+    expect(effects.settle).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
+    expect(effects.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers that a scroll was cut short when the user goes on', () => {
+    const { actor, scroll } = slider();
+    scroll(3);
+    actor.send({ type: 'interrupted', isTouch: false, isFocus: false });
+    actor.send({ type: 'interrupted', isTouch: false, isFocus: false });
+    expect(actor.getSnapshot().context.isCutShort).toBe(true);
+  });
+
+  it('keeps a scroll that was asked for under the mouse when the size changes', () => {
+    const { actor, scroll, index } = slider();
+    actor.send({ type: 'dragged' });
+    scroll(3);
+    actor.send({ ...LAID_OUT, isResized: true });
+    expect(index()).toBe(3);
+  });
+
+  it('leaves the row to the mouse when a finger comes as well', () => {
+    const { actor, effects } = slider();
+    actor.send({ type: 'dragged' });
+    actor.send({ type: 'interrupted', isTouch: true, isFocus: false });
+    expect(actor.getSnapshot().value).toMatchObject({ hold: 'dragging' });
+    expect(effects.letGo).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the drag machine', () => {

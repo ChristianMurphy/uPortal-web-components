@@ -10,6 +10,7 @@ import { safeUrl } from '../../lib/safe-url';
 import { STATUS_TEXTS } from '../../lib/status-texts';
 import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { sendCurrent } from '../../state/send-current';
 import { topicsMachine } from './topics.machine';
 
 interface Topic {
@@ -169,7 +170,7 @@ export class SidebarNav extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
-    this.#open.send({ type: 'source', source: this.linkDataUrl });
+    sendCurrent(this.#open, { type: 'source', source: this.linkDataUrl });
     if (this.linkDataUrl) {
       this.#topics.request({ url: this.linkDataUrl });
     } else if (changed.has('linkDataUrl')) {

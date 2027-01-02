@@ -32,12 +32,12 @@ export type CarouselEvent =
   | { type: 'items'; items: unknown }
   /** How many slides there are, and whether the user has moved them. */
   | { type: 'place'; count: number; wasMoved: boolean }
-  /** The slides went to `initialSlide`, or could not. More may come when it is not `isAll`. */
-  | { type: 'tried'; isThere: boolean; isAll: boolean; count: number }
+  /** How many slides there were when they went to `initialSlide`; 0 when they could not. */
+  | { type: 'tried'; count: number; isDone: boolean }
   /** The slide at the start. */
   | { type: 'at'; index: number }
-  /** How fast the slides may move by themselves, if they may. */
-  | { type: 'play'; speed: number | undefined }
+  /** How fast the slides may move by themselves; 0 when they may not. */
+  | { type: 'play'; speed: number }
   | ({ type: 'go' } & Move)
   | { type: 'togglePause' };
 
@@ -48,14 +48,14 @@ export interface CarouselContext {
   tried: number;
   reported: number;
   announcement: string;
-  speed: number | undefined;
+  /** Of the timer that runs, or ran last. */
+  speed: number;
 }
 
 export interface CarouselEffects {
   /** Goes to `initialSlide`, and sends "tried". */
   readonly place: () => void;
   readonly go: (move: Move) => void;
-  readonly report: (index: number) => void;
   /** Sends "go" for the next slide every `speed` milliseconds, until the function it returns is called. */
   readonly autoplay: (speed: number, send: (event: CarouselEvent) => void) => () => void;
   /** Calls back when the window or the carousel gets another size, until the function it returns is called. */
@@ -79,9 +79,6 @@ export function createCarouselMachine(options: SlickOptions, effects: CarouselEf
       go: (_, move: Move) => {
         effects.go(move);
       },
-      report: (_, index: number) => {
-        effects.report(index);
-      },
     },
   }).createMachine({
     id: 'carousel',
@@ -91,7 +88,7 @@ export function createCarouselMachine(options: SlickOptions, effects: CarouselEf
       tried: 0,
       reported: 0,
       announcement: '',
-      speed: undefined,
+      speed: 0,
     },
     type: 'parallel',
     invoke: { src: 'watchSizes' },
@@ -103,10 +100,7 @@ export function createCarouselMachine(options: SlickOptions, effects: CarouselEf
       },
       at: {
         guard: ({ context, event }) => event.index !== context.reported,
-        actions: [
-          assign({ reported: ({ event }) => event.index }),
-          { type: 'report', params: ({ event }) => event.index },
-        ],
+        actions: assign({ reported: ({ event }) => event.index }),
       },
     },
     states: {
@@ -131,10 +125,13 @@ export function createCarouselMachine(options: SlickOptions, effects: CarouselEf
               ],
               tried: [
                 {
-                  guard: ({ event }) => event.isThere && event.isAll,
+                  guard: ({ event }) => event.isDone,
                   target: 'placed',
                 },
-                { actions: assign({ tried: ({ event }) => (event.isThere ? event.count : 0) }) },
+                {
+                  guard: ({ context, event }) => event.count !== context.tried,
+                  actions: assign({ tried: ({ event }) => event.count }),
+                },
               ],
               go: 'placed',
             },
@@ -166,7 +163,7 @@ export function createCarouselMachine(options: SlickOptions, effects: CarouselEf
           still: {
             on: {
               play: {
-                guard: ({ event }) => event.speed !== undefined,
+                guard: ({ event }) => event.speed > 0,
                 target: 'moving',
                 actions: assign({ speed: ({ event }) => event.speed }),
               },
@@ -174,10 +171,10 @@ export function createCarouselMachine(options: SlickOptions, effects: CarouselEf
             },
           },
           moving: {
-            invoke: { src: 'autoplay', input: ({ context }) => context.speed ?? 0 },
+            invoke: { src: 'autoplay', input: ({ context }) => context.speed },
             on: {
               play: [
-                { guard: ({ event }) => event.speed === undefined, target: 'still' },
+                { guard: ({ event }) => event.speed === 0, target: 'still' },
                 {
                   guard: ({ context, event }) => event.speed !== context.speed,
                   target: 'moving',

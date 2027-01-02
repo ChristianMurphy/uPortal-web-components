@@ -64,13 +64,18 @@ describe('the dropdown machine', () => {
     return { page, focusButton, machine, actor: createActor(machine).start() };
   }
 
-  it('listens to the page only while it is open', () => {
-    const { page, actor } = dropdown();
-    expect(page.start).not.toHaveBeenCalled();
+  it('opens and closes only for the user', () => {
+    const { page, actor, focusButton } = dropdown();
+    page.send({ type: 'leave' });
+    page.send({ type: 'escape' });
+    expect(focusButton).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().value).toBe('closed');
     actor.send({ type: 'toggle' });
-    expect(page.start).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toBe('open');
     actor.send({ type: 'toggle' });
     expect(actor.getSnapshot().value).toBe('closed');
+    expect(page.start).toHaveBeenCalledTimes(1);
+    actor.stop();
     expect(page.stop).toHaveBeenCalledTimes(1);
   });
 
@@ -165,6 +170,7 @@ describe('the grid machine', () => {
   it('tells each list of categories once, and again when a filter asks', () => {
     const { actor, tell, page } = grid();
     actor.send({ type: 'categories', categories: [], isShared: true });
+    page.send({ type: 'asked', categories: [], isShared: true });
     expect(tell).not.toHaveBeenCalled();
     actor.send({ type: 'categories', categories: ['A'], isShared: true });
     actor.send({ type: 'categories', categories: ['A'], isShared: true });
@@ -229,7 +235,6 @@ describe('the carousel machine', () => {
     const effects = {
       place: vi.fn<() => void>(),
       go: vi.fn<(move: object) => void>(),
-      report: vi.fn<(index: number) => void>(),
       autoplay: (speed: number) => {
         timers.speeds.push(speed);
         return () => {
@@ -248,14 +253,14 @@ describe('the carousel machine', () => {
     expect(effects.place).not.toHaveBeenCalled();
     actor.send({ type: 'place', count: 3, wasMoved: false });
     expect(effects.place).toHaveBeenCalledTimes(1);
-    actor.send({ type: 'tried', isThere: false, isAll: true, count: 3 });
+    actor.send({ type: 'tried', count: 0, isDone: false });
     actor.send({ type: 'place', count: 3, wasMoved: false });
     expect(effects.place).toHaveBeenCalledTimes(2);
-    actor.send({ type: 'tried', isThere: true, isAll: false, count: 3 });
+    actor.send({ type: 'tried', count: 3, isDone: false });
     actor.send({ type: 'place', count: 3, wasMoved: false });
     expect(effects.place).toHaveBeenCalledTimes(2);
     actor.send({ type: 'place', count: 4, wasMoved: false });
-    actor.send({ type: 'tried', isThere: true, isAll: true, count: 4 });
+    actor.send({ type: 'tried', count: 4, isDone: true });
     actor.send({ type: 'place', count: 5, wasMoved: false });
     expect(effects.place).toHaveBeenCalledTimes(3);
   });
@@ -263,7 +268,7 @@ describe('the carousel machine', () => {
   it('leaves the slides where the user went, until there are other items', () => {
     const { actor, effects } = carousel();
     actor.send({ type: 'place', count: 2, wasMoved: false });
-    actor.send({ type: 'tried', isThere: true, isAll: false, count: 2 });
+    actor.send({ type: 'tried', count: 2, isDone: false });
     actor.send({ type: 'place', count: 3, wasMoved: true });
     actor.send({ type: 'place', count: 4, wasMoved: false });
     expect(effects.place).toHaveBeenCalledTimes(1);
@@ -290,18 +295,22 @@ describe('the carousel machine', () => {
     expect(announcement()).toBe('');
   });
 
-  it('reports another slide once', () => {
-    const { actor, effects } = carousel();
-    actor.send({ type: 'at', index: 0 });
-    expect(effects.report).not.toHaveBeenCalled();
+  it('changes nothing when it is told the same again', () => {
+    const { actor } = carousel();
     actor.send({ type: 'at', index: 1 });
+    expect(actor.getSnapshot().context.reported).toBe(1);
+    const before = actor.getSnapshot();
     actor.send({ type: 'at', index: 1 });
-    expect(effects.report).toHaveBeenCalledTimes(1);
+    actor.send({ type: 'options', options: resolveOptions({}, 0, 0) });
+    actor.send({ type: 'items', items: undefined });
+    actor.send({ type: 'play', speed: 0 });
+    actor.send({ type: 'tried', count: 0, isDone: false });
+    expect(actor.getSnapshot()).toBe(before);
   });
 
   it('plays with one timer, which starts over only for another speed', () => {
     const { actor, timers, machine } = carousel();
-    actor.send({ type: 'play', speed: undefined });
+    actor.send({ type: 'play', speed: 0 });
     expect(timers.speeds).toEqual([]);
     actor.send({ type: 'play', speed: 3000 });
     actor.send({ type: 'play', speed: 3000 });
@@ -316,7 +325,7 @@ describe('the carousel machine', () => {
     expect(other.getSnapshot().matches({ motion: 'paused' })).toBe(true);
     other.send({ type: 'togglePause' });
     other.send({ type: 'play', speed: 2000 });
-    other.send({ type: 'play', speed: undefined });
+    other.send({ type: 'play', speed: 0 });
     expect(timers).toEqual({ speeds: [3000, 2000, 2000], stops: 3 });
   });
 });
