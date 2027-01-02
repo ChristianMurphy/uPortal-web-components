@@ -2,31 +2,33 @@ import { html, LitElement, type PropertyValues, type TemplateResult } from 'lit'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 import {
   Actor,
-  assign,
-  emit,
-  fromPromise,
+  createAsyncLogic,
   setup,
+  types,
   type EventFromLogic,
   type SnapshotFrom,
   type Subscription,
 } from 'xstate';
+import { eventsOf } from './schemas';
 import { ActorController, toCustomEvent, type ActorControllerOptions } from './actor-controller';
 
 /** A counter that can also load a label through an invoked promise. */
+type CounterEvent =
+  | { type: 'increment' }
+  | { type: 'rename'; label: string }
+  | { type: 'reset'; start: number }
+  | { type: 'load' }
+  | { type: 'whisper' };
+
 const counterMachine = setup({
-  types: {} as {
-    context: { count: number; label: string };
-    events:
-      | { type: 'increment' }
-      | { type: 'rename'; label: string }
-      | { type: 'reset'; start: number }
-      | { type: 'load' }
-      | { type: 'whisper' };
-    input: { start: number };
-    emitted: { type: 'counted'; count: number } | { type: 'whispered' };
+  schemas: {
+    context: types<{ count: number; label: string }>(),
+    events: eventsOf<CounterEvent>(),
+    input: types<{ start: number }>(),
+    emitted: { counted: types<{ count: number }>(), whispered: types<{}>() },
   },
   actors: {
-    fetchLabel: fromPromise<string, { id: string }>(() => Promise.resolve('default')),
+    fetchLabel: createAsyncLogic<string, { id: string }>({ run: () => Promise.resolve('default') }),
   },
 }).createMachine({
   context: ({ input }) => ({ count: input.start, label: '' }),
@@ -34,23 +36,24 @@ const counterMachine = setup({
   states: {
     idle: {
       on: {
-        increment: {
-          actions: [
-            assign({ count: ({ context }) => context.count + 1 }),
-            emit(({ context }) => ({ type: 'counted' as const, count: context.count })),
-          ],
+        increment: ({ context }, enq) => {
+          const count = context.count + 1;
+          enq.emit({ type: 'counted', count });
+          return { context: { count } };
         },
-        rename: { actions: assign({ label: ({ event }) => event.label }) },
-        reset: { actions: assign({ count: ({ event }) => event.start }) },
-        whisper: { actions: emit({ type: 'whispered' }) },
-        load: 'loading',
+        rename: ({ event }) => ({ context: { label: event.label } }),
+        reset: ({ event }) => ({ context: { count: event.start } }),
+        whisper: (_, enq) => {
+          enq.emit({ type: 'whispered' });
+        },
+        load: { target: 'loading' },
       },
     },
     loading: {
       invoke: {
         src: 'fetchLabel',
         input: ({ context }) => ({ id: `label-${context.count}` }),
-        onDone: { target: 'idle', actions: assign({ label: ({ event }) => event.output }) },
+        onDone: ({ output }) => ({ target: 'idle', context: { label: output } }),
       },
     },
   },
@@ -263,10 +266,12 @@ describe('ActorController and invoked promises', () => {
     const calls: { input: { id: string }; signal: AbortSignal; answer: (v: string) => void }[] = [];
     const machine = counterMachine.provide({
       actors: {
-        fetchLabel: fromPromise<string, { id: string }>(({ input, signal }) => {
-          const { promise, resolve } = deferred<string>();
-          calls.push({ input, signal, answer: resolve });
-          return promise;
+        fetchLabel: createAsyncLogic<string, { id: string }>({
+          run: ({ input, signal }) => {
+            const { promise, resolve } = deferred<string>();
+            calls.push({ input, signal, answer: resolve });
+            return promise;
+          },
         }),
       },
     });
@@ -331,7 +336,9 @@ describe('ActorController rendering', () => {
   it('renders the error snapshot when the machine fails', async () => {
     const failing = counterMachine.provide({
       actors: {
-        fetchLabel: fromPromise<string, { id: string }>(() => Promise.reject(new Error('down'))),
+        fetchLabel: createAsyncLogic<string, { id: string }>({
+          run: () => Promise.reject(new Error('down')),
+        }),
       },
     });
     const element = await attach(define(failing)());
@@ -508,8 +515,10 @@ describe('ActorController effects', () => {
 
   it('runs the effect of an event from the start of the machine', async () => {
     const effect = vi.fn();
-    const machine = setup({ types: {} }).createMachine({
-      entry: emit({ type: 'hello' }),
+    const machine = setup({ schemas: { emitted: { hello: types<{}>() } } }).createMachine({
+      entry: (_, enq) => {
+        enq.emit({ type: 'hello' });
+      },
     });
     class Greeting extends LitElement {
       readonly machine = new ActorController(this, machine, { effects: { hello: effect } });
@@ -664,12 +673,19 @@ describe('ActorController when something takes the element out of the page', () 
       document.body.append(other);
       elements.push(other);
       const machine = setup({
-        types: {},
+        schemas: { events: { go: types<{}>() } },
         actions: { leave: () => {} },
       }).createMachine({
         initial: 'before',
         states: {
-          before: { on: { go: { target: 'after', actions: 'leave' } } },
+          before: {
+            on: {
+              go: ({ actions }, enq) => {
+                enq(actions.leave);
+                return { target: 'after' };
+              },
+            },
+          },
           after: {},
         },
       });
@@ -724,10 +740,10 @@ describe('ActorController when something takes the element out of the page', () 
     const circle: { self?: unknown } = {};
     circle.self = circle;
     const machine = setup({
-      types: {},
+      schemas: { context: types<{ circle: object; count: number }>(), events: { go: types<{}>() } },
     }).createMachine({
       context: { circle, count: 0 },
-      on: { go: { actions: assign({ count: ({ context }) => context.count + 1 }) } },
+      on: { go: ({ context }) => ({ context: { count: context.count + 1 } }) },
     });
     class Circular extends LitElement {
       readonly machine = new ActorController(this, machine);
@@ -754,7 +770,7 @@ describe('ActorController when something takes the element out of the page', () 
 
 describe('ActorController when an action moves the element in the middle of a transition', () => {
   const go = setup({
-    types: {},
+    schemas: { events: { go: types<{}>() }, emitted: { saved: types<{}>() } },
     actions: { move: () => {}, fail: () => {} },
   });
 
@@ -808,7 +824,15 @@ describe('ActorController when an action moves the element in the middle of a tr
         .createMachine({
           initial: 'before',
           states: {
-            before: { on: { go: { target: 'after', actions: ['move', 'fail'] } } },
+            before: {
+              on: {
+                go: ({ actions }, enq) => {
+                  enq(actions.move);
+                  enq(actions.fail);
+                  return { target: 'after' };
+                },
+              },
+            },
             after: {},
           },
         }),
@@ -822,7 +846,12 @@ describe('ActorController when an action moves the element in the middle of a tr
   it('dispatches the DOM events that come after it', async () => {
     const element = await movable(
       go.createMachine({
-        on: { go: { actions: ['move', emit({ type: 'saved' })] } },
+        on: {
+          go: ({ actions }, enq) => {
+            enq(actions.move);
+            enq.emit({ type: 'saved' });
+          },
+        },
       }),
     );
     const saved = vi.fn();
@@ -835,7 +864,15 @@ describe('ActorController when an action moves the element in the middle of a tr
     const element = await movable(
       go.createMachine({
         initial: 'before',
-        states: { before: { entry: 'move', on: { go: 'after' } }, after: {} },
+        states: {
+          before: {
+            entry: ({ actions }, enq) => {
+              enq(actions.move);
+            },
+            on: { go: { target: 'after' } },
+          },
+          after: {},
+        },
       }),
       ({ machine }) => {
         machine.send({ type: 'go' });
