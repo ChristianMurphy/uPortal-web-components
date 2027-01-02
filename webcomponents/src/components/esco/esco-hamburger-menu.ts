@@ -4,7 +4,6 @@ import { define } from '../../lib/define';
 import { defaults } from '../../lib/properties';
 import { Slots } from '../../lib/slots';
 import { ActorController } from '../../state/actor-controller';
-import { afterUpdate } from '../../state/after-update';
 import { createDialogMachine } from './dialog.machine';
 import { MENU_PROPERTIES } from './esco-content-menu';
 import { EscoElement } from './esco-element';
@@ -47,15 +46,6 @@ export class EscoHamburgerMenu extends EscoElement {
   readonly #menu = new ActorController(
     this,
     createDialogMachine({
-      open: () => {
-        this.#dialog.value?.showModal();
-        afterUpdate(this, () => {
-          // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
-          this.#dialog.value
-            ?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')
-            ?.focus();
-        });
-      },
       close: () => {
         this.#dialog.value?.close();
       },
@@ -68,6 +58,16 @@ export class EscoHamburgerMenu extends EscoElement {
         };
       },
     }),
+    {
+      effects: {
+        opened: () => {
+          const dialog = this.#dialog.value;
+          dialog?.showModal();
+          // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
+          dialog?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')?.focus();
+        },
+      },
+    },
   );
 
   static override styles = [

@@ -139,11 +139,13 @@ describe('the slide machine', () => {
 describe('the grid machine', () => {
   function grid() {
     const page = lasting<GridEvent>();
-    const focusSearch = vi.fn<() => void>();
     const tell = vi.fn<(categories: readonly string[]) => void>();
     const reload = vi.fn<() => void>();
-    const machine = createGridMachine({ listen: page.start, focusSearch, tell, reload });
-    return { page, focusSearch, tell, reload, actor: createActor(machine).start() };
+    const machine = createGridMachine({ listen: page.start, tell, reload });
+    const actor = createActor(machine).start();
+    const focusSearch = vi.fn<() => void>();
+    actor.on('searchOpened', focusSearch);
+    return { page, focusSearch, tell, reload, actor };
   }
 
   it('clears the filters when the search closes', () => {
@@ -202,14 +204,15 @@ describe('the grid filter machine', () => {
 describe('the dialog machine', () => {
   it('holds the page until the browser has closed the dialog', () => {
     const page = lasting<never>();
-    const [open, close] = [vi.fn<() => void>(), vi.fn<() => void>()];
+    const [opened, close] = [vi.fn<() => void>(), vi.fn<() => void>()];
     const holdPage = () => page.start(() => undefined);
-    const actor = createActor(createDialogMachine({ open, close, holdPage })).start();
+    const actor = createActor(createDialogMachine({ close, holdPage })).start();
+    actor.on('opened', opened);
     actor.send({ type: 'hide' });
     expect(close).not.toHaveBeenCalled();
     actor.send({ type: 'show' });
     actor.send({ type: 'show' });
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(opened).toHaveBeenCalledTimes(1);
     expect(page.start).toHaveBeenCalledTimes(1);
     actor.send({ type: 'hide' });
     expect(close).toHaveBeenCalledTimes(1);

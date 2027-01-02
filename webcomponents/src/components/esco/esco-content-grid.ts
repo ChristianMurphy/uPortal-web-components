@@ -10,7 +10,6 @@ import { watchSize } from '../../lib/resize';
 import { portletLink, type Portlet } from '../../lib/registry';
 import { styles } from '../../lib/styles';
 import { ActorController } from '../../state/actor-controller';
-import { afterUpdate } from '../../state/after-update';
 import { ResourceController } from '../../state/resource-controller';
 import {
   byMenuOrder,
@@ -125,11 +124,6 @@ export class EscoContentGrid extends EscoElement {
     this,
     createGridMachine({
       listen: (send) => this.#listen(send),
-      focusSearch: () => {
-        afterUpdate(this, () => {
-          this.renderRoot.querySelector<HTMLElement>('.filter input')?.focus();
-        });
-      },
       tell: (detail) => {
         // For an `<esco-content-grid-filter>` on the page
         window.dispatchEvent(new CustomEvent('gridCategories', { detail }));
@@ -143,6 +137,13 @@ export class EscoContentGrid extends EscoElement {
         }
       },
     }),
+    {
+      effects: {
+        searchOpened: () => {
+          this.renderRoot.querySelector<HTMLElement>('.filter input')?.focus();
+        },
+      },
+    },
   );
 
   static override styles = [

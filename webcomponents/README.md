@@ -66,6 +66,8 @@ it:
   machine as events from `willUpdate`, and what it has rendered from `updated`.
 - `render` reads the properties and the snapshot. An element has no `state: true` and no private field
   that changes, except what the next list allows.
+- What needs the nodes of the next render, such as the focus on a field that only then is there, is an
+  event that the machine emits, with a function in `effects`. Lit runs these before `updated`.
 - `ResourceController` is for data of the portal, and `WatchController` for one value that the browser
   tells, such as a width.
 

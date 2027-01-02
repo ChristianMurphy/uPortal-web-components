@@ -9,7 +9,7 @@
  * In both states it listens to the other elements of the page, and tells them the categories that it
  * has not told yet.
  */
-import { assign, fromCallback, setup } from 'xstate';
+import { assign, emit, fromCallback, setup } from 'xstate';
 
 interface Categories {
   readonly categories: readonly string[];
@@ -39,18 +39,21 @@ export interface GridContext {
 export interface GridEffects {
   /** Tells what happens on the page and to the grid, until the function it returns is called. */
   readonly listen: (send: (event: GridEvent) => void) => () => void;
-  readonly focusSearch: () => void;
   readonly tell: (categories: readonly string[]) => void;
   readonly reload: () => void;
 }
 
-export function createGridMachine({ listen, focusSearch, tell, reload }: GridEffects) {
+export function createGridMachine({ listen, tell, reload }: GridEffects) {
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { context: GridContext; events: GridEvent },
+    types: {} as {
+      context: GridContext;
+      events: GridEvent;
+      /** The search has to get the focus once it is there. */
+      emitted: { type: 'searchOpened' };
+    },
     actors: { listen: fromCallback<GridEvent>(({ sendBack }) => listen(sendBack)) },
     actions: {
-      focusSearch,
       reload,
       tell: (_, { categories, isShared }: Categories) => {
         if (isShared && categories.length > 0) {
@@ -84,7 +87,7 @@ export function createGridMachine({ listen, focusSearch, tell, reload }: GridEff
       changedElsewhere: { actions: 'reload' },
     },
     states: {
-      closed: { on: { toggleSearch: { target: 'open', actions: 'focusSearch' } } },
+      closed: { on: { toggleSearch: { target: 'open', actions: emit({ type: 'searchOpened' }) } } },
       open: {
         on: {
           toggleSearch: { target: 'closed', actions: assign({ search: '', category: '' }) },
