@@ -58,6 +58,20 @@ describe('user-profile-menu', () => {
     expect(await axeViolations(element)).toEqual([]);
   });
 
+  it('stops listening to the page when it leaves', async () => {
+    answer({ name: 'Sam' });
+    const listen = vi.spyOn(document, 'addEventListener');
+    const element = await mount();
+    const signals = listen.mock.calls.map(([, , options]) =>
+      typeof options === 'object' ? options.signal : undefined,
+    );
+    expect(signals).toHaveLength(2);
+    expect(signals.every((signal) => signal?.aborted === false)).toBe(true);
+    element.remove();
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
+    listen.mockRestore();
+  });
+
   it('closes on Escape and elsewhere when the page stops the event, not when the focus moves in it', async () => {
     answer({ name: 'Sam' });
     const element = await mount('', '<a href="/account">Account</a><a href="/mail">Mail</a>');

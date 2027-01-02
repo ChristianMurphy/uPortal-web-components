@@ -444,6 +444,23 @@ describe('the styles and custom elements of a portlet', () => {
     expect(server.requestsTo('/second.css')).toHaveLength(1);
   });
 
+  it('shows its own portlet after that changed while it was out of the page', async () => {
+    const element = await mount('<b data-old="1" onclick="void 0">Old</b>');
+    server.on('GET', '/b.html', text('<b onclick="void 0">New</b>'));
+    const { parentElement: parent } = element;
+    const shown = vi.spyOn(Element.prototype, 'innerHTML', 'set');
+    element.remove();
+    element.portletHtmlUrl = '/b.html';
+    element.rawMarkup = true;
+    await element.updateComplete;
+    parent!.append(element);
+    await vi.waitFor(() => {
+      expect(content(element)).toBe('<b onclick="void 0">New</b>');
+    });
+    expect(shown.mock.calls.flat().join('')).not.toContain('Old');
+    shown.mockRestore();
+  });
+
   it('does not go back to a portlet that is gone', async () => {
     const styles = answerLater();
     server.on('GET', '/late.css', () => styles.promise).on('GET', '/b.html', text('<b>New</b>'));

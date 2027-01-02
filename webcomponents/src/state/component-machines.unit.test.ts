@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it, vi, type Mock } from 'vite-plus/test';
 import { createActor, type Actor, type AnyStateMachine } from 'xstate';
 import { createCarouselMachine } from '../components/content-carousel/carousel.machine';
 import { resolveOptions } from '../components/content-carousel/slick-options';
@@ -235,14 +235,15 @@ describe('the grid filter machine', () => {
 describe('the dialog machine', () => {
   it('holds the page until the browser has closed the dialog', () => {
     const page = lasting<never>();
-    const [opened, close] = [vi.fn<() => void>(), vi.fn<() => void>()];
+    const [open, opened, close] = [0, 1, 2].map(() => vi.fn<() => void>()) as [Mock, Mock, Mock];
     const holdPage = () => page.start(() => undefined);
-    const actor = createActor(createDialogMachine({ close, holdPage })).start();
+    const actor = createActor(createDialogMachine({ open, close, holdPage })).start();
     actor.on('opened', opened);
     actor.send({ type: 'hide' });
     expect(close).not.toHaveBeenCalled();
     actor.send({ type: 'show' });
     actor.send({ type: 'show' });
+    expect(open).toHaveBeenCalledTimes(1);
     expect(opened).toHaveBeenCalledTimes(1);
     expect(page.start).toHaveBeenCalledTimes(1);
     actor.send({ type: 'hide' });

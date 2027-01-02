@@ -436,6 +436,52 @@ describe('Slider', () => {
     },
   );
 
+  it('stays at the last stop when a mouse drags on', async () => {
+    const { element, list } = await mount(6);
+    const row = list as HTMLElement;
+    row.style.paddingInlineEnd = '1px';
+    row.setPointerCapture = () => undefined;
+    await vi.waitFor(() => {
+      expect(element.slider.state.last).toBe(3);
+    });
+    row.scrollTo({ left: 1000, behavior: 'instant' });
+    await pause(300);
+    const end = row.scrollLeft;
+    const move = { pointerType: 'mouse', pointerId: 1, buttons: 1, bubbles: true, composed: true };
+    row.dispatchEvent(new PointerEvent('pointerdown', { ...move, clientX: 200 }));
+    row.dispatchEvent(new PointerEvent('pointermove', { ...move, clientX: 100 }));
+    row.dispatchEvent(new PointerEvent('pointerup', { ...move, buttons: 0, clientX: 100 }));
+    await pause(600);
+    expect(Math.abs(row.scrollLeft - end)).toBeLessThanOrEqual(2);
+  });
+
+  it('comes to a slide of a row with ends after the focus cut a scroll short', async () => {
+    const { element, list } = await mount(6);
+    await vi.waitFor(() => {
+      expect(element.slider.state.last).toBe(3);
+    });
+    element.slider.goTo(3);
+    await pause(80);
+    list.dispatchEvent(new Event('focusin'));
+    list.scrollTo({ left: 140, behavior: 'instant' });
+    await vi.waitFor(() => {
+      expect(list.scrollLeft % 100).toBe(0);
+    });
+    await pause(300);
+    expect([100, 200]).toContain(list.scrollLeft);
+  });
+
+  it('leaves the slides alone when the element renders out of the page', async () => {
+    const { element } = await mountLoop();
+    const observe = vi.spyOn(ResizeObserver.prototype, 'observe');
+    element.remove();
+    element.requestUpdate();
+    await element.updateComplete;
+    expect(observe).not.toHaveBeenCalled();
+    observe.mockRestore();
+    expect(element.renderRoot.querySelector<HTMLElement>('.slide')!.style.translate).toBe('');
+  });
+
   it('goes to a slide right after the element moved', async () => {
     const { element } = await mount(6);
     await vi.waitFor(() => {
