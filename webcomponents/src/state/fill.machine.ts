@@ -37,6 +37,11 @@ export interface FillContext<T> {
 /** It is called again with the same result when the element moves before it is over. */
 export type Finish<T> = (result: T | undefined) => Promise<void>;
 
+/** Whether the result is made from these values. Out of the page it can be from earlier ones. */
+export function isMadeFrom<T>({ values }: FillContext<T>, wanted: readonly unknown[]): boolean {
+  return wanted.every((value, index) => value === values.value[index]);
+}
+
 export function createFillMachine<T>(finish?: Finish<T>) {
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
@@ -69,10 +74,7 @@ export function createFillMachine<T>(finish?: Finish<T>) {
     initial: 'empty',
     on: {
       fill: {
-        guard: ({ context, event }) => {
-          const before = context.values.value;
-          return !event.values.every((value, index) => value === before[index]);
-        },
+        guard: ({ context, event }) => !isMadeFrom(context, event.values),
         target: '.filling',
         actions: assign(({ event }) => ({
           values: new Held(event.values),

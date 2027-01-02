@@ -233,7 +233,12 @@ describe.each([
     const before = server.requests.length;
     const field = element.shadowRoot!.querySelector('input')!;
     field.value = 'maps';
-    const shown = vi.spyOn(element, 'requestUpdate');
+    let renders = 0;
+    element.addController({
+      hostUpdated: () => {
+        renders++;
+      },
+    });
     element.remove();
     parent.append(element);
     await pause();
@@ -244,7 +249,7 @@ describe.each([
     expect(element.shadowRoot!.querySelector('input')).toBe(field);
     expect(field.value).toBe('maps');
     expect(server.requests).toHaveLength(before);
-    expect(shown.mock.calls.length).toBeLessThan(10);
+    expect(renders).toBeLessThan(5);
   });
 
   it('shows its portlet when it was away before it showed anything', async () => {

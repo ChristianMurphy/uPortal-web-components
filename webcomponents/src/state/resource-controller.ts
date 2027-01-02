@@ -43,7 +43,7 @@ export class ResourceController<TRequest extends object, TData> {
   }
 
   /**
-   * Whether the actor has the last request. Out of the page that one still waits, and what the actor
+   * Whether the actor has the last request. Out of the page it does not get that one, and what it
    * has then is the answer to another one.
    */
   get #isCurrent(): boolean {
