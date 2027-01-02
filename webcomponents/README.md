@@ -54,6 +54,32 @@ npm run e2e       # Playwright: Chromium, Firefox, WebKit and a phone
   `legacy`) and on the new files. A change that needs a change there changes what sites see.
 - `e2e/*.spec.ts` covers what only the new files do, with axe in each state.
 
+### State
+
+What a component remembers, waits for or listens to is in an XState machine, and the rest follows from
+it:
+
+- A function makes each machine from its effects, as `createDropdownMachine({ listen, focusButton })`.
+  The machine decides, and a test needs no page. An effect that lasts returns the function that stops
+  it, and the machine invokes it in the states that need it.
+- The element runs the machine with `ActorController`. It sends the properties that matter to the
+  machine as events from `willUpdate`, and what it has rendered from `updated`.
+- `render` reads the properties and the snapshot. An element has no `state: true` and no private field
+  that changes, except what the next list allows.
+- `ResourceController` is for data of the portal, and `WatchController` for one value that the browser
+  tells, such as a width.
+
+These stay outside the machines:
+
+- Elements, their measurements and the styles to put back. XState looks through the whole context when
+  an element moves in the page. An object that a page made can be in it as a `Held` value.
+- The parsed form of a property, which changes with the property alone.
+- What all elements of a page share, such as the saves under way and the time for cleaning markup.
+
+In a machine with parallel parts, `reenter` on a part starts the other parts over as well, and a part
+that has a handler for an event hides the one of the whole machine. A timer (`after`) does not go on
+after the element has moved in the page.
+
 Texts are in English and French, and those of all components but the esco elements also in Spanish.
 A component takes the language from `<html lang>`.
 
