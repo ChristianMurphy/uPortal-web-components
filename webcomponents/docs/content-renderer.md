@@ -45,10 +45,10 @@ CSS variables of a widget: `--widget-fg-color`, `--widget-title-fg-link-color` a
 `GET /uPortal/api/v5-1/userinfo`, and then `GET` of the address with `Authorization: Bearer <token>` and the
 cookie of the page's own origin.
 
-An address that does not start with `/`, such as `news.html`, is relative to the page. It leads elsewhere
-after a script has changed the folder of the page's address with `history.pushState`, or its `<base>`. The
-element loads again then, with its next render. What the user typed in the old content is gone. An address
-from the root of the site loads once.
+An address without a `/` or `https://` at its start, such as `news.html`, is relative to the page. It leads
+elsewhere after a script has changed the folder of the page's address with `history.pushState`, or its
+`<base>`. The element loads again then, with its next render. What the user typed in the old content is gone.
+An address from the root of the site, or a full one, loads once.
 
 The content comes from the page's own origin, and from the origins in `content-origins`. An address on any
 other is not asked, and what it redirects to on another is not shown. The token goes to the page's own origin,
