@@ -4,7 +4,6 @@ import { define } from '../../lib/define';
 import { defaults } from '../../lib/properties';
 import { Slots } from '../../lib/slots';
 import { ActorController } from '../../state/actor-controller';
-import { afterUpdate } from '../../state/after-update';
 import { createDialogMachine } from './dialog.machine';
 import { MENU_PROPERTIES } from './esco-content-menu';
 import { EscoElement } from './esco-element';
@@ -47,15 +46,6 @@ export class EscoHamburgerMenu extends EscoElement {
   readonly #menu = new ActorController(
     this,
     createDialogMachine({
-      open: () => {
-        this.#dialog.value?.showModal();
-        afterUpdate(this, () => {
-          // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
-          this.#dialog.value
-            ?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')
-            ?.focus();
-        });
-      },
       close: () => {
         this.#dialog.value?.close();
       },
@@ -68,6 +58,18 @@ export class EscoHamburgerMenu extends EscoElement {
         };
       },
     }),
+    {
+      effects: {
+        opened: () => {
+          const dialog = this.#dialog.value;
+          if (dialog?.open === false) {
+            dialog.showModal();
+          }
+          // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
+          dialog?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')?.focus();
+        },
+      },
+    },
   );
 
   static override styles = [
@@ -145,7 +147,7 @@ export class EscoHamburgerMenu extends EscoElement {
 
   override disconnectedCallback(): void {
     // Before Lit forgets the dialog and the machine stops
-    this.#menu.send({ type: 'hide' });
+    this.#dialog.value?.close();
     this.#menu.send({ type: 'closed' });
     super.disconnectedCallback();
   }
@@ -180,8 +182,11 @@ export class EscoHamburgerMenu extends EscoElement {
       <dialog
         ${ref(this.#dialog)}
         aria-label=${label}
-        @close=${() => {
-          this.#menu.send({ type: 'closed' });
+        @close=${(event: Event) => {
+          // The event comes late, and the dialog can be open again
+          if (!(event.currentTarget instanceof HTMLDialogElement && event.currentTarget.open)) {
+            this.#menu.send({ type: 'closed' });
+          }
         }}
       >
         ${

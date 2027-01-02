@@ -145,6 +145,7 @@ describe('ActorController lifecycle', () => {
     element.start = 5;
 
     expect(element.counter.actorRef).toBeUndefined();
+    expect(element.counter.latest).toBeUndefined();
     expect(() => element.counter.snapshot).toThrow('has not been connected yet');
     expect(() => element.counter.selected).toThrow('has not been connected yet');
 
@@ -393,6 +394,176 @@ describe('ActorController events out', () => {
     expect(event.type).toBe('up-thing-done');
     expect(event.detail).toEqual({ id: 'a' });
     expect(event.bubbles && event.composed).toBe(true);
+  });
+});
+
+describe('ActorController effects', () => {
+  it('runs an effect once, after the render of the state it belongs to', async () => {
+    const seen: string[] = [];
+    const create = define(counterMachine, {
+      effects: {
+        counted: ({ count }) => {
+          seen.push(`${count}: ${text(element)}`);
+        },
+      },
+    });
+    const element = create();
+    await attach(element);
+
+    element.counter.send({ type: 'increment' });
+    element.counter.send({ type: 'whisper' });
+    expect(seen).toEqual([]);
+    await element.updateComplete;
+    expect(seen).toEqual(['1: idle 1']);
+
+    element.requestUpdate();
+    await element.updateComplete;
+    expect(seen).toHaveLength(1);
+  });
+
+  it('runs every effect in order, also when the rendered value stays the same', async () => {
+    const effect = vi.fn();
+    const element = await attach(
+      define(counterMachine, {
+        selector: (snapshot) => snapshot.context.label,
+        effects: {
+          counted: ({ count }) => {
+            effect(count);
+          },
+          whispered: () => {
+            effect('whisper');
+          },
+        },
+      })(),
+    );
+
+    element.counter.send({ type: 'increment' });
+    element.counter.send({ type: 'whisper' });
+    element.counter.send({ type: 'increment' });
+    await element.updateComplete;
+
+    expect(effect.mock.calls).toEqual([[1], ['whisper'], [2]]);
+  });
+
+  it('dispatches the DOM event of an emitted event before its effect', async () => {
+    const order: string[] = [];
+    const element = await attach(
+      define(counterMachine, {
+        events: { counted: 'counted' },
+        effects: {
+          counted: () => {
+            order.push('effect');
+          },
+        },
+      })(),
+    );
+    element.addEventListener('counted', () => {
+      order.push('event');
+    });
+
+    element.counter.send({ type: 'increment' });
+    await element.updateComplete;
+
+    expect(order).toEqual(['event', 'effect']);
+  });
+
+  it('does not run an effect again after a move', async () => {
+    const effect = vi.fn();
+    const element = await attach(
+      define(counterMachine, {
+        effects: {
+          counted: ({ count }) => {
+            effect(count);
+          },
+        },
+      })(),
+    );
+    element.counter.send({ type: 'increment' });
+    await element.updateComplete;
+
+    element.remove();
+    await attach(element);
+
+    expect(effect).toHaveBeenCalledOnce();
+  });
+
+  it('drops an effect that still waits when the element leaves the page', async () => {
+    const effect = vi.fn();
+    const element = await attach(define(counterMachine, { effects: { counted: effect } })());
+
+    element.counter.send({ type: 'increment' });
+    element.remove();
+    await element.updateComplete;
+    await attach(element);
+
+    expect(effect).not.toHaveBeenCalled();
+    expect(text(element)).toBe('idle 1');
+  });
+
+  it('drops the effects after one that takes the element out of the page', async () => {
+    const second = vi.fn();
+    const element = await attach(
+      define(counterMachine, {
+        effects: {
+          counted: () => {
+            element.remove();
+          },
+          whispered: second,
+        },
+      })(),
+    );
+
+    element.counter.send({ type: 'increment' });
+    element.counter.send({ type: 'whisper' });
+    await element.updateComplete;
+    await attach(element);
+
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('waits for a render that began after the event, and keeps the order of the actors', async () => {
+    const seen: string[] = [];
+    class Two extends LitElement {
+      readonly first: ActorController<CounterMachine> = new ActorController(this, counterMachine, {
+        input: () => ({ start: 0 }),
+        effects: {
+          counted: ({ count }) => {
+            seen.push(`first ${count}: ${text(this)}`);
+            if (count === 1) {
+              // After the render, and before the second actor's turn
+              this.second.send({ type: 'increment' });
+            }
+          },
+        },
+      });
+      readonly second: ActorController<CounterMachine> = new ActorController(this, counterMachine, {
+        input: () => ({ start: 0 }),
+        effects: {
+          counted: ({ count }) => {
+            seen.push(`second ${count}: ${text(this)}`);
+          },
+        },
+      });
+      override render(): TemplateResult {
+        const counts = [this.first, this.second].map((c) => c.snapshot.context.count);
+        return html`<output>${counts.join(' ')}</output>`;
+      }
+    }
+    tags += 1;
+    customElements.define(`test-two-actors-${tags}`, Two);
+    const element = await attach(new Two());
+    elements.push(element);
+
+    element.first.send({ type: 'increment' });
+    await element.updateComplete;
+    await element.updateComplete;
+    expect(seen).toEqual(['first 1: 1 0', 'second 1: 1 1']);
+
+    seen.length = 0;
+    element.second.send({ type: 'increment' });
+    element.first.send({ type: 'increment' });
+    await element.updateComplete;
+    expect(seen).toEqual(['first 2: 2 2', 'second 2: 2 2']);
   });
 });
 

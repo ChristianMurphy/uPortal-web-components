@@ -58,6 +58,34 @@ describe('user-profile-menu', () => {
     expect(await axeViolations(element)).toEqual([]);
   });
 
+  it('closes on Escape and elsewhere when the page stops the event, not when the focus moves in it', async () => {
+    answer({ name: 'Sam' });
+    const element = await mount('', '<a href="/account">Account</a><a href="/mail">Mail</a>');
+    const stop = (event: Event) => {
+      event.stopImmediatePropagation();
+    };
+    document.addEventListener('keydown', stop);
+    document.addEventListener('click', stop);
+    const isOpen = () => button(element).ariaExpanded === 'true';
+    button(element).click();
+    await element.updateComplete;
+    const [account, mail] = element.querySelectorAll('a');
+    account!.focus();
+    mail!.focus();
+    await element.updateComplete;
+    expect(isOpen()).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await element.updateComplete;
+    expect(isOpen()).toBe(false);
+    button(element).click();
+    await element.updateComplete;
+    document.body.click();
+    await element.updateComplete;
+    expect(isOpen()).toBe(false);
+    document.removeEventListener('keydown', stop);
+    document.removeEventListener('click', stop);
+  });
+
   it.each(['image', 'picture'])(
     'shows the %s of the token, or initials when it is broken',
     async (claim) => {

@@ -33,15 +33,16 @@ export interface FillContext<T> {
   error: Held<unknown>;
 }
 
-export type Finish<T> = (result: T | undefined, signal: AbortSignal) => Promise<void>;
+/** It is called again with the same result when the element moves before it is over. */
+export type Finish<T> = (result: T | undefined) => Promise<void>;
 
 export function createFillMachine<T>(finish?: Finish<T>) {
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as { context: FillContext<T>; events: FillEvent<T> },
     actors: {
-      finish: fromPromise<void, { result: T | undefined }>(async ({ input, signal }) =>
-        finish?.(input.result, signal),
+      finish: fromPromise<void, { result: T | undefined }>(async ({ input }) =>
+        finish?.(input.result),
       ),
       retry: fromCallback<FillEvent<T>, Held<unknown>>(({ input, sendBack }) => {
         let isLeft = false;

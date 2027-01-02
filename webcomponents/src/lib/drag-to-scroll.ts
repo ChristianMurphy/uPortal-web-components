@@ -68,7 +68,11 @@ export function dragToScroll(list: HTMLElement, options: DragOptions): () => voi
         };
       },
       grab: (id) => {
-        list.setPointerCapture(id);
+        try {
+          list.setPointerCapture(id);
+        } catch {
+          // The pointer can be gone already. The window tells where it is anyway
+        }
         list.style.cursor = 'grabbing';
         document.getSelection()?.removeAllRanges();
         return () => {

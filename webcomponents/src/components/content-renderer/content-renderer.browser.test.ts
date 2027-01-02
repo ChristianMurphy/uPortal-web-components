@@ -420,6 +420,30 @@ describe('the styles and custom elements of a portlet', () => {
     );
   });
 
+  it('asks once for each style sheet, and keeps them, when it moves meanwhile', async () => {
+    const [first, second] = [answerLater(), answerLater()];
+    server
+      .on('GET', '/first.css', () => first.promise)
+      .on('GET', '/second.css', () => second.promise);
+    const element = await mount(
+      `<link rel="stylesheet" href="/first.css"><link rel="stylesheet" href="/second.css"><b>A</b>`,
+    );
+    first.resolve(new Response('b { color: rgb(1, 2, 3) }'));
+    await vi.waitFor(() => {
+      expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
+    });
+    element.parentElement!.append(element);
+    await element.updateComplete;
+    expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
+    second.resolve(new Response('b { width: 9px; display: block }'));
+    await vi.waitFor(() => {
+      expect(styleOf(element, 'b').width).toBe('9px');
+    });
+    expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
+    expect(server.requestsTo('/first.css')).toHaveLength(1);
+    expect(server.requestsTo('/second.css')).toHaveLength(1);
+  });
+
   it('does not go back to a portlet that is gone', async () => {
     const styles = answerLater();
     server.on('GET', '/late.css', () => styles.promise).on('GET', '/b.html', text('<b>New</b>'));
@@ -627,6 +651,52 @@ describe('content-widget-renderer', () => {
     element.templateOrigin = 'https://content.example.edu';
     await element.updateComplete;
     expect(content(element)).toBe('work');
+  });
+
+  it('shows what its own values make after they changed while it was out of the page', async () => {
+    const element = await mount('');
+    element.templateOrigin = 'https://content.example.edu';
+    element.template = '<b class="old" data-own="1" onclick="void 0">Old</b>';
+    await element.updateComplete;
+    expect(content(element)).toContain('Old');
+    const { parentElement: parent } = element;
+    const shown: (string | undefined)[] = [];
+    const observer = new MutationObserver((records) => {
+      shown.push(
+        ...records.flatMap(({ addedNodes }) => [...addedNodes].map((n) => n.textContent ?? '')),
+      );
+    });
+    observer.observe(element.shadowRoot!, { childList: true, subtree: true });
+    element.remove();
+    element.templateOrigin = '';
+    element.template = '<b onclick="void 0">New</b>';
+    element.rawMarkup = true;
+    await element.updateComplete;
+    parent!.append(element);
+    await element.updateComplete;
+    expect(content(element)).toBe('<b onclick="void 0">New</b>');
+    shown.push(
+      ...observer
+        .takeRecords()
+        .flatMap(({ addedNodes }) => [...addedNodes].map((n) => n.textContent ?? '')),
+    );
+    observer.disconnect();
+    expect(shown).not.toContain('Old');
+  });
+
+  it('has the style sheets of a template of the page, and not of another site', async () => {
+    const element = await mount('');
+    const sheets = () => element.shadowRoot!.adoptedStyleSheets.length;
+    const own = sheets();
+    element.template = '<style>b { color: rgb(1, 2, 3) }</style><b>A</b>';
+    await vi.waitFor(() => {
+      expect(sheets()).toBe(own + 1);
+    });
+    element.templateOrigin = 'https://content.example.edu';
+    await element.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(content(element)).toBe('<b>A</b>');
+    expect(sheets()).toBe(own);
   });
 
   it.each([

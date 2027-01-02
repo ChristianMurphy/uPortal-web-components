@@ -9,6 +9,7 @@ import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { Slots } from '../../lib/slots';
 import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { sendCurrent } from '../../state/send-current';
 import { pictureMachine } from './picture.machine';
 import { loadUser } from './user-api';
 
@@ -198,7 +199,7 @@ export class UserProfileMenu extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
-    this.#picture.send({ type: 'source', source: this.oidcUrl });
+    sendCurrent(this.#picture, { type: 'source', source: this.oidcUrl });
     this.#user.request({ userInfoUrl: this.oidcUrl });
   }
 

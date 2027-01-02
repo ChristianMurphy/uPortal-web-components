@@ -1,6 +1,7 @@
 import type { ReactiveControllerHost } from 'lit';
 import { ActorController } from './actor-controller';
 import { createResourceMachine, type Load } from './resource.machine';
+import { sendCurrent } from './send-current';
 
 /**
  * Data an element reads from the portal: the resource machine, run for the element. The element
@@ -25,7 +26,7 @@ export class ResourceController<TRequest extends object, TData> {
   }
 
   request(request: TRequest): void {
-    this.#actor.send({ type: 'load', request });
+    sendCurrent(this.#actor, { type: 'load', request });
   }
 
   reload(): void {

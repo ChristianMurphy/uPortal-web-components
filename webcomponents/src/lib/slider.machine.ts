@@ -38,6 +38,9 @@ export type SliderEvent =
   /** The browser says that a scroll has ended, or nothing has happened for a moment. */
   | { type: 'still'; isFromBrowser: boolean }
   | { type: 'wait' }
+  /** The timers of the parts "wait" and "look" are over. */
+  | { type: 'waited' }
+  | { type: 'look' }
   /** The user or the focus moves the row. */
   | { type: 'interrupted'; isTouch: boolean; isFocus: boolean }
   | { type: 'released' }
@@ -101,6 +104,17 @@ export function createSliderMachine(effects: SliderEffects) {
     actors: {
       listen: fromCallback<SliderEvent>(({ sendBack }) => effects.listen(sendBack)),
       watchSizes: fromCallback<SliderEvent>(() => effects.watchSizes()),
+      // Not an `after`, which does not go on when the element moves in the page
+      timer: fromCallback<SliderEvent, { time: number; event: SliderEvent }>(
+        ({ input, sendBack }) => {
+          const timer = setTimeout(() => {
+            sendBack(input.event);
+          }, input.time);
+          return () => {
+            clearTimeout(timer);
+          };
+        },
+      ),
     },
     actions: {
       measure: effects.measure,
@@ -116,7 +130,6 @@ export function createSliderMachine(effects: SliderEffects) {
         effects.settle(settling);
       },
     },
-    delays: { STILL, APPEARANCE },
   });
 
   const endsSilently = ({ isCutShort }: SliderContext) => isCutShort || !effects.tellsEnd();
@@ -271,9 +284,14 @@ export function createSliderMachine(effects: SliderEffects) {
             },
           },
           waiting: {
+            invoke: { src: 'timer', input: { time: STILL, event: { type: 'waited' } } },
             // Starts the moment over. Written here and not for the whole part, because that would
             // start the other parts over as well
             on: {
+              waited: {
+                target: 'idle',
+                actions: raise({ type: 'still', isFromBrowser: false }),
+              },
               wait: { target: 'waiting', reenter: true },
               scrolled: [
                 {
@@ -284,9 +302,6 @@ export function createSliderMachine(effects: SliderEffects) {
                 { target: 'idle' },
               ],
             },
-            after: {
-              STILL: { target: 'idle', actions: raise({ type: 'still', isFromBrowser: false }) },
-            },
           },
         },
       },
@@ -296,8 +311,8 @@ export function createSliderMachine(effects: SliderEffects) {
         states: {
           seen: { on: { unseen: 'unseen' } },
           unseen: {
-            on: { unseen: { target: 'unseen', reenter: true } },
-            after: { APPEARANCE: { actions: 'measure' } },
+            invoke: { src: 'timer', input: { time: APPEARANCE, event: { type: 'look' } } },
+            on: { unseen: { target: 'unseen', reenter: true }, look: { actions: 'measure' } },
           },
         },
       },
