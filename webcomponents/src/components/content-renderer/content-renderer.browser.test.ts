@@ -143,6 +143,8 @@ describe('renderTemplate', () => {
   });
 
   it('counts every part of what it looks up and shows', () => {
+    // It is about the number of parts, and a slow machine would run out of time first
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
     const list = Array.from({ length: 100 }, () => 1);
     for (const inner of [
       `{{${'a.'.repeat(5000)}a}}`,
@@ -160,6 +162,7 @@ describe('renderTemplate', () => {
       deep = [deep];
     }
     expect(() => renderTemplate('{{deep}}', { deep })).toThrow('levels deep');
+    now.mockRestore();
   });
 });
 
