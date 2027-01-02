@@ -14,6 +14,7 @@ slots, events and CSS variables.
 | `sidebar-nav`                             | `sidebar-nav`                                           | [docs/sidebar-nav.md](docs/sidebar-nav.md)               |
 | `content-renderer`, file `content.js`     | `content-portlet-renderer`, `content-widget-renderer`   | [docs/content-renderer.md](docs/content-renderer.md)     |
 | `dashboard-carousel`, file `dashboard.js` | `dashboard-carousel`, `dashboard-content-grid`          | [docs/dashboard-carousel.md](docs/dashboard-carousel.md) |
+| `site-components`                         | all of the above                                        | [docs/site-components.md](docs/site-components.md)       |
 
 Each file defines its elements when it loads and needs nothing before it: no Vue, no font and no
 style sheet. Load it as a module:
@@ -25,6 +26,9 @@ style sheet. Load it as a module:
 
 The files have no imports or exports, so `<script src="..." defer>`, as pages have it for the Vue 2
 bundles, works as well, and loading a file twice does no harm. The Vue script beside it can go.
+
+Each file has all it needs, so a page with several loads the shared libraries several times. For such a
+page `site-components.js` has all the elements in one file.
 
 They need Chrome or Edge 120, Firefox 115 or Safari 16.4, or a later version. uPortal 6's own
 components, on the same page, need Chrome or Edge 123, Firefox 120 or Safari 17.5.
@@ -53,6 +57,8 @@ npm run e2e       # Playwright: Chromium, Firefox, WebKit and a phone
 - `e2e/*.contract.spec.ts` is what a site relies on. It runs on the Vue 2 bundles (project
   `legacy`) and on the new files. A change that needs a change there changes what sites see.
 - `e2e/*.spec.ts` covers what only the new files do, with axe in each state.
+- A new element goes into `src/components/index.ts` too. `e2e/site-components.spec.ts` compares the elements
+  of the combined file with those of the single files.
 
 ### State
 

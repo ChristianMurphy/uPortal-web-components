@@ -55,6 +55,7 @@ For example an `example-component` would be loaded by adding
 - [Eyebrow User Info](webcomponents/docs/eyebrow-user-info.md)
 - [Grid Carousel](@uportal/grid-carousel/README.md)
 - [Sidebar Nav](webcomponents/docs/sidebar-nav.md)
+- [Site Components](webcomponents/docs/site-components.md), all but Grid Carousel in one file
 - [User Profile Menu](webcomponents/docs/user-profile-menu.md)
 - [Waffle Menu](webcomponents/docs/waffle-menu.md)
 
