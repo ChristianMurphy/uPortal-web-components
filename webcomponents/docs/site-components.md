@@ -37,13 +37,15 @@ Each separate file has its own copy of the libraries that the components share. 
 | all eight separate files                | 306 kB | 269 kB |
 
 The combined file is the smaller choice for a page with four or more of the packages, and for one with a
-dashboard and anything else. A page with one component loads less with the file of that component. The
-combined file is also one
-request, which the browser keeps for all pages of the site.
+dashboard and anything else. With two or three, add up their files: `esco.js` and `content.js` are larger,
+and `waffle-menu.js` and `content-carousel.js` are smaller. A page with one component loads less with the
+file of that component. The browser keeps the combined file for all pages of the site.
 
 ## Together with separate files
 
-A page can load this file and separate ones, as when a portlet brings its own script. The first
-file that defines an element is the one that the page uses, and the others leave it as it is. The page
-still loads all of them, so remove the separate files where you can. Use the same version for all files on
-a page.
+A page can load this file and separate ones of the same version, as when a portlet brings its own script.
+The first file that defines an element is the one that the page uses, and the others leave it as it is. The
+page still loads all of them, so remove the separate files where you can.
+
+Do not load it with the files of version 1. Those throw an error for an element that is already there. When
+they come first, `dashboard-carousel` gets the old carousel, and its buttons do nothing.

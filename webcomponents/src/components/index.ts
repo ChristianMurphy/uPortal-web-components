@@ -1,4 +1,7 @@
-/** All the elements, which one file defines for pages that use several. */
+/**
+ * All the elements, which one file defines for pages that use several. Some of these files import others
+ * of them too, and the list names each anyway.
+ */
 import './content-carousel/content-carousel';
 import './content-renderer';
 import './dashboard';

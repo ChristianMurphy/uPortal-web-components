@@ -1,19 +1,11 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { withDashboard } from './support/dashboard';
 import { withPortlets } from './support/esco';
 import { LAYOUT, REGISTRY, type Portal } from './support/portal';
 import { expect, test } from './support/test';
 
-const FILES = [
-  'waffle-menu',
-  'content-carousel',
-  'esco',
-  'user-profile-menu',
-  'eyebrow-user-info',
-  'sidebar-nav',
-  'content',
-  'dashboard',
-];
 const ALL = 'site-components';
 const script = (file: string, attributes = 'defer') =>
   `<script ${attributes} src="/dist/${file}.js"></script>`;
@@ -81,8 +73,12 @@ test('the combined file defines the same elements as the single files', async ({
   page,
   portal,
 }) => {
-  const single = await definedBy(page, portal, FILES);
-  expect(single.length).toBeGreaterThanOrEqual(FILES.length);
+  const files = readdirSync(join(import.meta.dirname, '..', 'build', 'dist'))
+    .filter((file) => file.endsWith('.js') && file !== `${ALL}.js`)
+    .map((file) => file.slice(0, -'.js'.length));
+  expect(files).toContain('waffle-menu');
+  const single = await definedBy(page, portal, files);
+  expect(single.length).toBeGreaterThanOrEqual(files.length);
   expect(await definedBy(page, portal, [ALL])).toEqual(single);
 });
 
@@ -108,3 +104,16 @@ for (const [name, scripts] of [
     expect(portal.requestsTo(LAYOUT).length).toBeGreaterThan(0);
   });
 }
+
+test('the combined file is a plain script on a page with another encoding too', async ({
+  page,
+  portal,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  withAll(portal);
+  await portal.open({ html: PAGE, bundle: ALL, charset: 'windows-1252', scripts: script(ALL) });
+  await expectAllWork(page);
+  await expect(page.locator('esco-content-grid')).not.toContainText('â€');
+  expect(errors).toEqual([]);
+});

@@ -45,6 +45,8 @@ export interface PortalPage {
   /** The bundle that defines the elements: waffle-menu, content-carousel or esco. */
   bundle: string;
   lang?: string;
+  /** The encoding that the page names. */
+  charset?: string;
   css?: string;
   /** More markup for the head. */
   head?: string;
@@ -99,6 +101,7 @@ export class Portal {
     html,
     bundle,
     lang = 'en',
+    charset = 'utf-8',
     css = '',
     head = '',
     scripts,
@@ -106,7 +109,7 @@ export class Portal {
     this.#html = `<!doctype html>
             <html lang="${lang}">
                 <head>
-                    <meta charset="utf-8">
+                    <meta charset="${charset}">
                     <meta name="viewport" content="width=device-width, initial-scale=1">
                     ${head}
                     <title>uPortal</title>
