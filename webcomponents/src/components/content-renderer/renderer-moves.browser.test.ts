@@ -272,6 +272,38 @@ describe.each([
 });
 
 describe('the template of a widget in another place', () => {
+  it('keeps what the user typed, also when it renders while it is away', async () => {
+    const element = await fixture<WidgetRenderer>(
+      '<content-widget-renderer template="<input>"></content-widget-renderer>',
+    );
+    const { parentElement: parent } = element;
+    const field = element.shadowRoot!.querySelector('input')!;
+    field.value = 'maps';
+    element.remove();
+    element.debug = true;
+    await element.updateComplete;
+    parent!.append(element);
+    await element.updateComplete;
+    expect(element.shadowRoot!.querySelector('input')).toBe(field);
+    expect(field.value).toBe('maps');
+  });
+
+  it('is there again when a setting went back to what it was', async () => {
+    const element = await fixture<WidgetRenderer>(
+      '<content-widget-renderer template="<b>News</b>"></content-widget-renderer>',
+    );
+    const { parentElement: parent } = element;
+    element.remove();
+    for (const isRaw of [true, false]) {
+      element.rawMarkup = isRaw;
+      // oxlint-disable-next-line no-await-in-loop -- one render after the other
+      await element.updateComplete;
+    }
+    parent!.append(element);
+    await element.updateComplete;
+    expect(content(element)).toBe('<b>News</b>');
+  });
+
   it('is that of its own origin', async () => {
     const element = await fixture<WidgetRenderer>(
       '<content-widget-renderer></content-widget-renderer>',

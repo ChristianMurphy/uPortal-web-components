@@ -22,6 +22,9 @@ import {
 } from './portlet-renderer';
 import { renderTemplate } from './template';
 
+/** The data of a widget without an address, always the same object, so that nothing seems to have changed. */
+const NOTHING: JsonObject = {};
+
 /** The settings of a widget, from a page as an object or as JSON in the attribute. */
 function readConfig(value: unknown): JsonObject {
   if (typeof value !== 'string') {
@@ -150,7 +153,7 @@ export class WidgetRenderer extends LitElement {
   /** Fills the template again when it, its settings or its data are others. */
   #fill(): void {
     const loaded = this.#content.data;
-    const content = this.url ? loaded?.json : {};
+    const content = this.url ? loaded?.json : NOTHING;
     const options = this.#options;
     const { template, type } = this;
     const config = this.#settings;
