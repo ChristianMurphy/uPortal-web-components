@@ -3,6 +3,7 @@ import { define } from '../../lib/define';
 import { Markup } from '../../lib/markup';
 import { Catalog } from '../../lib/messages';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
+import { fullUrl } from '../../lib/parse-url';
 import { fetchContent } from '../../lib/portal-api';
 import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { STATUS_TEXTS } from '../../lib/status-texts';
@@ -78,7 +79,7 @@ export class PortletRenderer extends LitElement {
     restoreDefaults(this, changed);
     if (this.portletHtmlUrl) {
       this.#portlet.request({
-        url: this.portletHtmlUrl,
+        url: fullUrl(this.portletHtmlUrl),
         userInfoUrl: this.debug ? undefined : USER_INFO_URL,
         tokenOrigins: this.tokenOrigins,
         contentOrigins: this.contentOrigins,

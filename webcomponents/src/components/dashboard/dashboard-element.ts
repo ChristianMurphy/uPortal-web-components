@@ -1,5 +1,6 @@
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { Catalog } from '../../lib/messages';
+import { fullUrl } from '../../lib/parse-url';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { STATUS_TEXTS } from '../../lib/status-texts';
@@ -72,8 +73,8 @@ export abstract class DashboardElement extends LitElement {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
     this.#resource.request({
-      layoutUrl: this.layoutApiUrl,
-      layoutDocUrl: this.useLayoutDocData ? this.layoutDocUrl : undefined,
+      layoutUrl: fullUrl(this.layoutApiUrl),
+      layoutDocUrl: this.useLayoutDocData ? fullUrl(this.layoutDocUrl) : undefined,
       regionName: this.regionName,
       debug: this.debug,
       tokenOrigins: this.tokenOrigins,

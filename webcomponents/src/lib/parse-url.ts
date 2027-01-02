@@ -7,3 +7,11 @@ export function parseUrl(value: string, base?: string | URL): URL | undefined {
     return undefined;
   }
 }
+
+/**
+ * The full address of what an element loads, as it is now. The same relative address is another one
+ * after the page's own has changed, and what it gives has to be loaded again.
+ */
+export function fullUrl(address: string): string {
+  return address === '' ? '' : (parseUrl(address, document.baseURI)?.href ?? address);
+}

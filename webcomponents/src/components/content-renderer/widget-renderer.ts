@@ -3,7 +3,7 @@ import { define } from '../../lib/define';
 import { isObject, listIn, textIn, type JsonObject } from '../../lib/guards';
 import { cleanPart, Markup, type MarkupOptions } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
-import { parseUrl } from '../../lib/parse-url';
+import { fullUrl, parseUrl } from '../../lib/parse-url';
 import { data, defaults, restoreDefaults, text } from '../../lib/properties';
 import { startWork } from '../../lib/patience';
 import { safeUrl } from '../../lib/safe-url';
@@ -131,7 +131,7 @@ export class WidgetRenderer extends LitElement {
     }
     if (this.url) {
       this.#content.request({
-        url: this.url,
+        url: fullUrl(this.url),
         userInfoUrl: this.debug ? undefined : USER_INFO_URL,
         tokenOrigins: this.tokenOrigins,
         contentOrigins: this.contentOrigins,
