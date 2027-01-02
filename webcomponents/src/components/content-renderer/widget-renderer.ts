@@ -9,7 +9,7 @@ import { startWork } from '../../lib/patience';
 import { safeUrl } from '../../lib/safe-url';
 import { mayReceiveToken } from '../../lib/token-origins';
 import { ActorController } from '../../state/actor-controller';
-import { createFillMachine } from '../../state/fill.machine';
+import { createFillMachine, isMadeFrom } from '../../state/fill.machine';
 import { ResourceController } from '../../state/resource-controller';
 import { sendCurrent } from '../../state/send-current';
 import {
@@ -75,6 +75,8 @@ export class WidgetRenderer extends LitElement {
   readonly #markup = new Markup(this, () => catalog.text('status.failed'));
   /** What the template makes, with the options it was made for; no result when it cannot be filled. */
   readonly #made = new ActorController(this, createFillMachine<Made>());
+  /** What the template was to be filled with in the last render. */
+  #values: readonly unknown[] = [];
   /** The config as it was read, to read it once. */
   #settings: JsonObject = {};
 
@@ -152,9 +154,10 @@ export class WidgetRenderer extends LitElement {
     const options = this.#options;
     const { template, type } = this;
     const config = this.#settings;
+    this.#values = [template, config, type, content, ...Object.values(options)];
     sendCurrent(this.#made, {
       type: 'fill',
-      values: [template, config, type, content, ...Object.values(options)],
+      values: this.#values,
       make: (isAgain) => ({
         options,
         html:
@@ -175,7 +178,8 @@ export class WidgetRenderer extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    const made = this.#made.snapshot.context.result;
+    const { context } = this.#made.snapshot;
+    const made = isMadeFrom(context, this.#values) ? context.result : undefined;
     this.#markup.show(made?.html ?? '', made?.options ?? this.#options);
   }
 

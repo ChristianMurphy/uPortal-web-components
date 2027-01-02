@@ -1,6 +1,6 @@
 import type { LitElement } from 'lit';
 import { ActorController } from '../state/actor-controller';
-import { createFillMachine } from '../state/fill.machine';
+import { createFillMachine, isMadeFrom } from '../state/fill.machine';
 import { sendCurrent } from '../state/send-current';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
@@ -110,6 +110,8 @@ export class Markup {
   >;
   /** The style sheets of the markup, among those of the component and of elements in the markup. */
   #sheets: readonly CSSStyleSheet[] = [];
+  /** Another object after the element was emptied, so that it is filled again. */
+  #emptied = {};
   readonly #loads = new WeakMap<readonly FoundStyle[], Promise<void>>();
 
   /** `failure` gives the text for markup that cannot be shown. */
@@ -133,12 +135,20 @@ export class Markup {
   /** For `updated`: the content that the component rendered an element for. */
   show(html: string, options: MarkupOptions): void {
     const element = this.#host.renderRoot.querySelector('.foreign-content');
-    if (element) {
-      sendCurrent(this.#actor, {
-        type: 'fill',
-        values: [element, JSON.stringify([html, options])],
-        make: (isAgain) => this.#fill(element, html, options, isAgain),
-      });
+    if (!element) {
+      return;
+    }
+    const values = [element, JSON.stringify([html, options]), this.#emptied];
+    sendCurrent(this.#actor, {
+      type: 'fill',
+      values,
+      make: (isAgain) => this.#fill(element, html, options, isAgain),
+    });
+    if (!isMadeFrom(this.#actor.snapshot.context, values)) {
+      // Out of the page: nothing of before goes back into it
+      this.#adopt([]);
+      element.replaceChildren();
+      this.#emptied = {};
     }
   }
 
