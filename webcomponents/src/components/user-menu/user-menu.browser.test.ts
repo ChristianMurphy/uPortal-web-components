@@ -3,6 +3,7 @@ import { userEvent } from 'vite-plus/test/browser';
 import { axeViolations } from '../../test-support/axe';
 import { FetchStub, text } from '../../test-support/fetch-stub';
 import { cleanupFixtures, fixture } from '../../test-support/fixture';
+import { fetchToken } from '../../lib/portal-api';
 import type { EyebrowUserInfo } from './eyebrow-user-info';
 import './eyebrow-user-info';
 import type { UserProfileMenu } from './user-profile-menu';
@@ -21,10 +22,8 @@ const inside = (element: Element, selector: string) =>
 
 afterEach(async () => {
   cleanupFixtures();
-  // Elements share a request for the token that is under way
-  await new Promise((resolve) => {
-    setTimeout(resolve);
-  });
+  // Elements share a request for the token that is under way, also with those of the next test
+  await fetchToken(USER_INFO).catch(() => undefined);
 });
 
 describe('user-profile-menu', () => {

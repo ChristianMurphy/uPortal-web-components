@@ -403,15 +403,21 @@ describe('the styles and custom elements of a portlet', () => {
   });
 
   it('applies a style sheet later when others used the time', async () => {
-    const styles = answerLater();
-    server.on('GET', '/late.css', () => styles.promise);
+    let now: ReturnType<typeof useAllTime> | undefined;
+    const answer = new Response('b { color: rgb(1, 2, 3) }');
+    const read = answer.text.bind(answer);
+    // Right before it is cleaned, because the page gets time back while it waits
+    answer.text = async () => {
+      const css = await read();
+      now = useAllTime();
+      return css;
+    };
+    server.on('GET', '/late.css', () => Promise.resolve(answer));
     const element = await mount('<link rel="stylesheet" href="/late.css"><b>A</b>');
-    const now = useAllTime();
-    styles.resolve(new Response('b { color: rgb(1, 2, 3) }'));
     await vi.waitFor(() => {
       expect(failures()).toHaveLength(1);
     });
-    now.mockRestore();
+    now?.mockRestore();
     await vi.waitFor(
       () => {
         expect(styleOf(element, 'b').color).toBe('rgb(1, 2, 3)');
