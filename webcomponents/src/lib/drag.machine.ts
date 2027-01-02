@@ -11,6 +11,7 @@
  * It follows the mouse everywhere in the window while a button is pressed.
  */
 import { assign, fromCallback, setup } from 'xstate';
+import { guardEffects } from '../state/guard-effects';
 
 /** A press that moves less than this is a click. */
 const CLICK = 5;
@@ -43,7 +44,8 @@ export interface DragEffects {
   readonly end: (moved: number) => void;
 }
 
-export function createDragMachine(effects: DragEffects) {
+export function createDragMachine(given: DragEffects) {
+  const effects = guardEffects(given);
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as { context: DragContext; events: DragEvent },

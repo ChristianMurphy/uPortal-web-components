@@ -9,6 +9,7 @@
  * The browser also closes it on Escape, and tells it with "closed" either way.
  */
 import { emit, fromCallback, setup } from 'xstate';
+import { guardEffects } from '../../state/guard-effects';
 
 export type DialogEvent = { type: 'show' } | { type: 'hide' } | { type: 'closed' };
 
@@ -18,7 +19,8 @@ export interface DialogEffects {
   readonly holdPage: () => () => void;
 }
 
-export function createDialogMachine({ close, holdPage }: DialogEffects) {
+export function createDialogMachine(effects: DialogEffects) {
+  const { close, holdPage } = guardEffects(effects);
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as { events: DialogEvent; emitted: { type: 'opened' } },

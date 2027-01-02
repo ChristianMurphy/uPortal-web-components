@@ -15,6 +15,7 @@
 import { assign, fromCallback, fromPromise, setup } from 'xstate';
 import { runAgain } from '../lib/patience';
 import { Held } from './held';
+import { logError } from './log-error';
 
 /** Makes the result, or throws. `isAgain` tells whether it is the second try. */
 export type Make<T> = (isAgain: boolean) => T;
@@ -108,6 +109,12 @@ export function createFillMachine<T>(finish?: Finish<T>) {
           src: 'finish',
           input: ({ context }) => ({ result: context.result }),
           onDone: 'done',
+          onError: {
+            target: 'done',
+            actions: ({ event }) => {
+              logError('What follows the markup failed.', event.error);
+            },
+          },
         },
       },
       done: {},

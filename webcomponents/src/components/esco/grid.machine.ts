@@ -10,6 +10,7 @@
  * has not told yet.
  */
 import { assign, emit, fromCallback, setup } from 'xstate';
+import { guardEffects } from '../../state/guard-effects';
 
 interface Categories {
   readonly categories: readonly string[];
@@ -43,7 +44,8 @@ export interface GridEffects {
   readonly reload: () => void;
 }
 
-export function createGridMachine({ listen, tell, reload }: GridEffects) {
+export function createGridMachine(effects: GridEffects) {
+  const { listen, tell, reload } = guardEffects(effects);
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as {
