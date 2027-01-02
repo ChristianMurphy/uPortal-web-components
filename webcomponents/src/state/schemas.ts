@@ -1,4 +1,4 @@
-import { types } from 'xstate';
+import type { types } from 'xstate';
 
 /** The schemas of a union of events, which XState reads the types of a machine from. */
 export function eventsOf<TEvent extends { type: string }>(): {

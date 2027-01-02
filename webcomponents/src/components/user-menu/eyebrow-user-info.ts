@@ -7,7 +7,7 @@ import { focusStyles } from '../../lib/notice';
 import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { safeUrl } from '../../lib/safe-url';
 import { styles } from '../../lib/styles';
-import { ActorController } from '../../state/actor-controller';
+import { FsmController } from '../../state/fsm-controller';
 import { pictureMachine } from './picture.machine';
 
 const PROPERTIES = {
@@ -46,7 +46,7 @@ export class EyebrowUserInfo extends LitElement {
   declare avatarSize: string;
 
   readonly #dropdown = new Dropdown(this);
-  readonly #picture = new ActorController(this, pictureMachine);
+  readonly #picture = new FsmController(this, pictureMachine);
 
   static override styles = [
     focusStyles,

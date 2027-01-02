@@ -108,7 +108,10 @@ describe('the resource machine', () => {
     await waitFor(actor, (snapshot) => snapshot.matches('failed'));
     actor.send({ type: 'change', apply: (data) => data ?? 'own' });
     expect(actor.getSnapshot().value).toBe('ready');
-    expect(actor.getSnapshot().context).toMatchObject({ data: new Held('own'), problem: undefined });
+    expect(actor.getSnapshot().context).toMatchObject({
+      data: new Held('own'),
+      problem: undefined,
+    });
   });
 });
 

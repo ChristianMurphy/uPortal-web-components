@@ -7,9 +7,8 @@ import { focusStyles } from '../../lib/notice';
 import { addPageStyles } from '../../lib/page-styles';
 import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { Slots } from '../../lib/slots';
-import { ActorController } from '../../state/actor-controller';
+import { FsmController } from '../../state/fsm-controller';
 import { ResourceController } from '../../state/resource-controller';
-import { sendCurrent } from '../../state/send-current';
 import { pictureMachine } from './picture.machine';
 import { loadUser } from './user-api';
 
@@ -83,7 +82,7 @@ export class UserProfileMenu extends LitElement {
   readonly #user = new ResourceController(this, loadUser);
   readonly #dropdown = new Dropdown(this);
   readonly #slots = new Slots(this);
-  readonly #picture = new ActorController(this, pictureMachine);
+  readonly #picture = new FsmController(this, pictureMachine);
 
   static override styles = [
     focusStyles,
@@ -199,7 +198,7 @@ export class UserProfileMenu extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
-    sendCurrent(this.#picture, { type: 'source', source: this.oidcUrl });
+    this.#picture.send({ type: 'source', source: this.oidcUrl });
     this.#user.request({ userInfoUrl: this.oidcUrl });
   }
 

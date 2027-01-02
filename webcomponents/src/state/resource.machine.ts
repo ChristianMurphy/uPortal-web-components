@@ -41,7 +41,10 @@ export function createResourceMachine<TRequest, TData>(load: Load<TRequest, TDat
   }: {
     context: Context;
     event: { apply: (data: TData | undefined) => TData };
-  }): Partial<Context> => ({ data: new Held(event.apply(context.data?.value)), problem: undefined });
+  }): Partial<Context> => ({
+    data: new Held(event.apply(context.data?.value)),
+    problem: undefined,
+  });
   return setup({
     schemas: { context: types<Context>(), events: eventsOf<ResourceEvent<TRequest, TData>>() },
     actors: {

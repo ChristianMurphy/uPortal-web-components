@@ -2,7 +2,7 @@
  * Which picture of a user could not be loaded, as an XState machine with a single state. Another
  * picture, or the same one of another `source`, is tried again.
  */
-import { setup, types } from 'xstate';
+import { setup, types } from 'xstate/fsm';
 import { eventsOf } from '../../state/schemas';
 
 export type PictureEvent =
@@ -17,12 +17,17 @@ interface PictureContext {
 
 export const pictureMachine = setup({
   schemas: { context: types<PictureContext>(), events: eventsOf<PictureEvent>() },
-}).createMachine({
+}).createFSM({
   id: 'picture',
   context: { source: undefined, broken: undefined },
-  on: {
-    broken: ({ event }) => ({ context: { broken: event.picture } }),
-    source: ({ context, event: { source } }) =>
-      source === context.source ? undefined : { context: { source, broken: undefined } },
+  initial: 'known',
+  states: {
+    known: {
+      on: {
+        broken: ({ event }) => ({ context: { broken: event.picture } }),
+        source: ({ context, event: { source } }) =>
+          source === context.source ? undefined : { context: { source, broken: undefined } },
+      },
+    },
   },
 });

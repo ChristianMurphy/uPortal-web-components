@@ -1,6 +1,6 @@
 import type { LitElement, ReactiveController } from 'lit';
-import { ActorController } from '../state/actor-controller';
-import { createDropdownMachine, type DropdownEvent } from './dropdown.machine';
+import { FsmController } from '../state/fsm-controller';
+import { dropdownMachine, type DropdownEvent } from './dropdown.machine';
 
 /**
  * A button that opens something below it: it closes on Escape, on a click elsewhere, and when the
@@ -9,28 +9,35 @@ import { createDropdownMachine, type DropdownEvent } from './dropdown.machine';
  */
 export class Dropdown implements ReactiveController {
   readonly #host: LitElement;
-  readonly #actor: ActorController<ReturnType<typeof createDropdownMachine>>;
+  readonly #menu: FsmController<(typeof dropdownMachine)['initialState'], DropdownEvent>;
+  #stop: (() => void) | undefined;
 
   constructor(host: LitElement) {
     this.#host = host;
-    this.#actor = new ActorController(
-      host,
-      createDropdownMachine({
-        listen: this.#listen,
-        focusButton: () => {
-          host.renderRoot.querySelector<HTMLElement>('[aria-expanded]')?.focus();
-        },
-      }),
-    );
+    this.#menu = new FsmController(host, dropdownMachine);
     host.addController(this);
   }
 
+  hostConnected(): void {
+    this.#stop = this.#listen((event) => {
+      const wasOpen = this.isOpen;
+      this.#menu.send(event);
+      if (event.type === 'escape' && wasOpen) {
+        this.#host.renderRoot.querySelector<HTMLElement>('[aria-expanded]')?.focus();
+      }
+    });
+  }
+
+  hostDisconnected(): void {
+    this.#stop?.();
+  }
+
   get isOpen(): boolean {
-    return this.#actor.snapshot.matches('open');
+    return this.#menu.snapshot.value === 'open';
   }
 
   readonly toggle = (): void => {
-    this.#actor.send({ type: 'toggle' });
+    this.#menu.send({ type: 'toggle' });
   };
 
   hostUpdated(): void {

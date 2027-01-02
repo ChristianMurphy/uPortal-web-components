@@ -104,7 +104,8 @@ describe('the resource machine, in esco-content-grid', () => {
     events: ((snapshot: AnyMachineSnapshot) =>
       // The element asks once when it connects; the user reloads where there is something to reload
       snapshot.matches('idle') ? events.slice(0, 1) : events.slice(1)) as never,
-    serializeState: ({ value, context }) => JSON.stringify([value, context.data?.value, context.problem]),
+    serializeState: ({ value, context }) =>
+      JSON.stringify([value, context.data?.value, context.problem]),
   }) as unknown as Resource[];
 
   it('reaches every state', () => {
