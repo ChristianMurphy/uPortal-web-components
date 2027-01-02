@@ -11,6 +11,7 @@ import { portletLink, type Portlet } from '../../lib/registry';
 import { styles } from '../../lib/styles';
 import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { sendCurrent } from '../../state/send-current';
 import {
   byMenuOrder,
   FAVORITES_URL,
@@ -355,7 +356,7 @@ export class EscoContentGrid extends EscoElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    this.#grid.send({
+    sendCurrent(this.#grid, {
       type: 'categories',
       categories: this.#categories,
       isShared: this.useExternalFilter,

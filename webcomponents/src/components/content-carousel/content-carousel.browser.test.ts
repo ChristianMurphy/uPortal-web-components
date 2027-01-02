@@ -388,4 +388,52 @@ describe('content-carousel', () => {
     await element.updateComplete;
     expect(root.adoptedStyleSheets).toHaveLength(1);
   });
+
+  it.each([
+    ['without a width', 'width: 0'],
+    ['scaled to nothing', 'transform: scale(0)'],
+  ])('comes to rest %s, and starts when it is shown', async (_, style) => {
+    const element = await mount({ slidesToShow: 2, initialSlide: 2 });
+    let updates = 0;
+    element.addController({
+      hostUpdate: () => {
+        updates++;
+        if (updates > 100) {
+          throw new Error('it renders forever');
+        }
+      },
+    });
+    element.style.cssText = style;
+    element.source = '/registry?again';
+    await vi.waitFor(() => {
+      expect(all(element, '.slick-slide')).toHaveLength(5);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(updates).toBeLessThan(30);
+    element.style.cssText = 'width: 600px';
+    await vi.waitFor(() => {
+      expect(first(element)).toBe(3);
+    });
+  });
+
+  it('tells where the slides are also when that makes the page move it', async () => {
+    const element = await mount({ slidesToShow: 2 });
+    await vi.waitFor(() => {
+      expect(all(element, '.slick-slide')).toHaveLength(5);
+      expect(find(element, '.slick-next')).not.toBeNull();
+    });
+    const told: unknown[] = [];
+    element.addEventListener('slide-change', (event) => {
+      told.push((event as CustomEvent).detail);
+      if (told.length === 1) {
+        element.parentElement!.append(element);
+      }
+    });
+    element.goTo(2);
+    await vi.waitFor(() => {
+      expect(told[0]).toBe(2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(told.at(-1) === 2 ? 3 : Number(told.at(-1)) + 1).toBe(first(element));
+  });
 });

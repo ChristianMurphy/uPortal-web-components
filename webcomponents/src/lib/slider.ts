@@ -1,5 +1,6 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { ActorController } from '../state/actor-controller';
+import { sendCurrent } from '../state/send-current';
 import { dragToScroll } from './drag-to-scroll';
 import { SliderRow, type Direction, type SliderState } from './slider-row';
 import {
@@ -40,7 +41,9 @@ export class Slider implements ReactiveController {
   readonly #slides: () => readonly HTMLElement[];
   readonly #options: SliderOptions;
   readonly #actor: ActorController<ReturnType<typeof createSliderMachine>, Selected>;
+  /** The layout of the list that the host shows now. */
   #row: SliderRow | undefined;
+  /** The frame that measures, to cancel it. */
   #frame = 0;
 
   constructor(
@@ -95,20 +98,24 @@ export class Slider implements ReactiveController {
   }
 
   hostUpdated(): void {
-    if (this.#actor.actorRef === undefined) {
-      // It can render once more after it has left the page
-      return;
+    if (!this.#follow()) {
+      sendCurrent(this.#actor, { type: 'rendered' });
     }
-    const list = this.#list() ?? undefined;
-    if (list === this.#row?.list) {
-      this.#actor.send({ type: 'rendered' });
-      return;
+  }
+
+  /** Turns to the list that the host shows now. False when it is the same one. */
+  #follow(): boolean {
+    // The host can render once more after it has left the page
+    const list = this.#actor.actorRef && this.#list();
+    if ((list ?? undefined) === this.#row?.list) {
+      return false;
     }
     this.hostDisconnected();
     if (list) {
       this.#row = new SliderRow(list, this.#slides);
       this.#actor.send({ type: 'attached' });
     }
+    return true;
   }
 
   hostDisconnected(): void {
@@ -129,6 +136,8 @@ export class Slider implements ReactiveController {
     index: number,
     { instant = false, direction }: { instant?: boolean; direction?: Direction | undefined } = {},
   ): boolean {
+    // Right after a move the host has not rendered yet
+    this.#follow();
     this.#measure();
     const row = this.#row;
     if (!row?.isShown) {
@@ -164,7 +173,10 @@ export class Slider implements ReactiveController {
 
   #createMachine() {
     const tellPlace = () => {
-      this.#actor.send({ type: 'at', place: this.#row?.find() });
+      // A new row that was not measured yet has no places, and the slider keeps the one it had
+      if (this.#row?.isMeasured) {
+        this.#actor.send({ type: 'at', place: this.#row.find() });
+      }
     };
     return createSliderMachine({
       listen: (send) => (this.#row ? this.#listen(this.#row, send) : () => undefined),
@@ -215,8 +227,9 @@ export class Slider implements ReactiveController {
         }
         row.recenter();
         tellPlace();
-        row.snap(true);
+        // Before the browser may snap the row to another slide
         const index = row.find()?.index ?? 0;
+        row.snap(true);
         const distance = row.distanceTo(index);
         if ((this.loops || wasCutShort) && target === undefined && distance !== 0) {
           // The user or the focus moved it, and nothing snaps it to a slide

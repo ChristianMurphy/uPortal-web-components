@@ -1,6 +1,7 @@
 import type { LitElement } from 'lit';
 import { ActorController } from '../state/actor-controller';
 import { createFillMachine } from '../state/fill.machine';
+import { sendCurrent } from '../state/send-current';
 import { cleanCss } from './clean-css';
 import { cleanHtml, stylesIn, type FoundStyle } from './clean-html';
 import { parseHtml } from './parse-html';
@@ -77,7 +78,7 @@ async function loadStyle({ css, href = '' }: FoundStyle) {
 /** Cleans a style sheet, later when only others used up the time. Undefined when it cannot be. */
 async function cleanStyle(
   { css, base }: { readonly css: string; readonly base: string },
-  signal: AbortSignal,
+  isShown: () => boolean,
   isAgain = false,
 ): Promise<CSSStyleSheet | undefined> {
   try {
@@ -86,7 +87,7 @@ async function cleanStyle(
     console.error(error);
     return new Promise((resolve) => {
       const isQueued = runAgain(error, () => {
-        resolve(signal.aborted ? undefined : cleanStyle({ css, base }, signal, true));
+        resolve(isShown() ? cleanStyle({ css, base }, isShown, true) : undefined);
       });
       if (!isQueued) {
         resolve(undefined);
@@ -109,6 +110,7 @@ export class Markup {
   >;
   /** The style sheets of the markup, among those of the component and of elements in the markup. */
   #sheets: readonly CSSStyleSheet[] = [];
+  readonly #loads = new WeakMap<readonly FoundStyle[], Promise<void>>();
 
   /** `failure` gives the text for markup that cannot be shown. */
   constructor(host: LitElement, failure: () => string) {
@@ -116,9 +118,13 @@ export class Markup {
     this.#failure = failure;
     this.#actor = new ActorController(
       host,
-      createFillMachine<readonly FoundStyle[]>((styles = [], signal) =>
-        this.#showStyles(styles, signal),
-      ),
+      createFillMachine<readonly FoundStyle[]>(async (styles = []) => {
+        // After a move it goes on with what is under way
+        const before = this.#loads.get(styles);
+        const load = before ?? this.#showStyles(styles);
+        this.#loads.set(styles, load);
+        await load;
+      }),
       // It fills an element that is there, so the host has nothing to render
       { selector: () => undefined },
     );
@@ -128,7 +134,7 @@ export class Markup {
   show(html: string, options: MarkupOptions): void {
     const element = this.#host.renderRoot.querySelector('.foreign-content');
     if (element) {
-      this.#actor.send({
+      sendCurrent(this.#actor, {
         type: 'fill',
         values: [element, JSON.stringify([html, options])],
         make: (isAgain) => this.#fill(element, html, options, isAgain),
@@ -164,7 +170,8 @@ export class Markup {
   }
 
   /** Adopts each style sheet as soon as it is there, in the order of the markup. */
-  async #showStyles(styles: readonly FoundStyle[], signal: AbortSignal): Promise<void> {
+  async #showStyles(styles: readonly FoundStyle[]): Promise<void> {
+    const isShown = () => this.#actor.snapshot.context.result === styles;
     const found = styles
       // The last of the same counts
       .filter((style, index) => !styles.slice(index + 1).some((later) => isSame(style, later)))
@@ -173,8 +180,8 @@ export class Markup {
     await Promise.all(
       found.map(async (style, index) => {
         const loaded = await loadStyle(style).catch(console.error);
-        const sheet = loaded && !signal.aborted ? await cleanStyle(loaded, signal) : undefined;
-        if (sheet && !signal.aborted) {
+        const sheet = loaded && isShown() ? await cleanStyle(loaded, isShown) : undefined;
+        if (sheet && isShown()) {
           sheet.media.mediaText = style.media;
           sheets[index] = sheet;
           this.#adopt(sheets.filter((known) => known !== undefined));

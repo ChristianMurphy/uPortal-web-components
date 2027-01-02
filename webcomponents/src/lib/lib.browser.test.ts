@@ -419,6 +419,111 @@ describe('Slider', () => {
     expect(at(element, 0)).toBe(5);
   });
 
+  it.each([true, false])(
+    'keeps its slide when it gets the focus after a move (loop: %s)',
+    async (loops) => {
+      const { element, list } = loops ? await mountLoop() : await mount(6);
+      await vi.waitFor(() => {
+        expect(element.slider.state.last).toBeGreaterThan(0);
+      });
+      element.slider.goTo(2, { instant: true });
+      element.parentElement!.append(element);
+      await element.updateComplete;
+      list.dispatchEvent(new Event('focusin'));
+      await pause(300);
+      expect(element.slider.state.index).toBe(2);
+      expect(at(element, 2)).toBe(5);
+    },
+  );
+
+  it('goes to a slide right after the element moved', async () => {
+    const { element } = await mount(6);
+    await vi.waitFor(() => {
+      expect(element.slider.state.last).toBe(3);
+    });
+    element.parentElement!.append(element);
+    expect(element.slider.goTo(2, { instant: true })).toBe(true);
+    await pause(300);
+    expect(at(element, 2)).toBe(5);
+  });
+
+  it('watches the sizes with one observer at a time', async () => {
+    const [observe, disconnect] = [
+      vi.spyOn(ResizeObserver.prototype, 'observe'),
+      vi.spyOn(ResizeObserver.prototype, 'disconnect'),
+    ];
+    const { element } = await mount(6);
+    for (let count = 0; count < 3; count++) {
+      element.requestUpdate();
+      // oxlint-disable-next-line no-await-in-loop -- one render after the other
+      await element.updateComplete;
+    }
+    const observers = new Set(observe.mock.contexts);
+    element.remove();
+    expect(observers.size).toBeGreaterThan(3);
+    expect(new Set(disconnect.mock.contexts)).toEqual(observers);
+    observe.mockRestore();
+    disconnect.mockRestore();
+  });
+
+  it('gives a slide that leaves the loop its own styles back', async () => {
+    const { element } = await mountLoop();
+    const slide = element.renderRoot.querySelectorAll<HTMLElement>('.slide')[5]!;
+    await vi.waitFor(() => {
+      expect(slide.style.translate).not.toBe('');
+    });
+    element.count = 5;
+    await vi.waitFor(() => {
+      expect(element.slider.state.last).toBe(4);
+    });
+    expect(slide.style.translate).toBe('');
+  });
+
+  it('goes once around to the slide where it is', async () => {
+    const { element, list } = await mountLoop();
+    const before = list.scrollLeft;
+    element.slider.goTo(0, { direction: 'next' });
+    await vi.waitFor(() => {
+      expect(list.scrollLeft).toBeGreaterThan(before + 100);
+    });
+    await pause(1000);
+    expect(list.scrollLeft).toBe(before);
+  });
+
+  it('stays at the last slide when it goes back before the row moves', async () => {
+    const { element, list } = await mount(6);
+    await vi.waitFor(() => {
+      expect(element.slider.state.last).toBe(3);
+    });
+    element.slider.goTo(3, { instant: true });
+    await pause(200);
+    element.slider.goTo(0);
+    element.slider.goTo(3);
+    await pause(500);
+    expect(list.scrollLeft).toBe(300);
+  });
+
+  it('takes the mouse for itself, also when the browser refuses that', async () => {
+    const { element, list } = await mount(6);
+    await vi.waitFor(() => {
+      expect(element.slider.state.last).toBe(3);
+    });
+    const capture = vi.fn<(id: number) => void>(() => {
+      throw new DOMException('gone', 'NotFoundError');
+    });
+    list.setPointerCapture = capture;
+    const move = { pointerType: 'mouse', pointerId: 7, buttons: 1, bubbles: true, composed: true };
+    list.dispatchEvent(new PointerEvent('pointerdown', { ...move, clientX: 200 }));
+    list.dispatchEvent(new PointerEvent('pointermove', { ...move, clientX: 140 }));
+    list.dispatchEvent(new PointerEvent('pointermove', { ...move, clientX: 110 }));
+    expect(capture).toHaveBeenCalledExactlyOnceWith(7);
+    expect(list.scrollLeft).toBe(90);
+    list.dispatchEvent(new PointerEvent('pointerup', { ...move, buttons: 0, clientX: 110 }));
+    await vi.waitFor(() => {
+      expect(list.scrollLeft).toBe(100);
+    });
+  });
+
   it('lets go of the mouse when the element leaves the page', async () => {
     const { element, list } = await mountLoop();
     const row = list as HTMLElement;

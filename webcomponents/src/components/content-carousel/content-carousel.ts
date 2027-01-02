@@ -12,6 +12,7 @@ import { STATUS_TEXTS } from '../../lib/status-texts';
 import { styles } from '../../lib/styles';
 import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { sendCurrent } from '../../state/send-current';
 import { createCarouselMachine } from './carousel.machine';
 import { loadItems, type CarouselItem, type SourceType } from './carousel-api';
 import { carouselStyles, pageCardRules } from './carousel-styles';
@@ -107,16 +108,17 @@ export class ContentCarousel extends LitElement {
         const { count } = this.#slider;
         // The page's own slides can come one by one, but not after the user has moved them
         const isAll = this.#sourceType !== 'passthrough' || count > initialSlide;
-        this.#carousel.send({ type: 'tried', isThere, isAll, count });
+        this.#carousel.send({
+          type: 'tried',
+          count: isThere ? count : 0,
+          isDone: isThere && isAll,
+        });
       },
       go: ({ index, direction, takesFocus }) => {
         if (takesFocus) {
           this.#focusSlide(index);
         }
         this.#slider.goTo(index, { direction });
-      },
-      report: (detail) => {
-        this.dispatchEvent(new CustomEvent('slide-change', { detail }));
       },
       autoplay: (speed, send) => {
         const timer = setInterval(() => {
@@ -140,6 +142,18 @@ export class ContentCarousel extends LitElement {
         };
       },
     }),
+    {
+      // What `render` needs. The rest changes after a render, which must not lead to another one
+      selector: (snapshot) => ({
+        options: snapshot.context.options,
+        announcement: snapshot.context.announcement,
+        isPaused: snapshot.matches({ motion: 'paused' }),
+      }),
+      compare: (one, other) =>
+        one.options === other.options &&
+        one.announcement === other.announcement &&
+        one.isPaused === other.isPaused,
+    },
   );
 
   static override styles = [noticeStyles, focusStyles, carouselStyles];
@@ -174,7 +188,7 @@ export class ContentCarousel extends LitElement {
     if (changed.has('slickOptions')) {
       this.#settings = parseOptions(this.slickOptions);
     }
-    this.#carousel.send({
+    sendCurrent(this.#carousel, {
       type: 'options',
       options: resolveOptions(this.#settings, window.innerWidth, this.clientWidth),
     });
@@ -185,14 +199,19 @@ export class ContentCarousel extends LitElement {
     if (this.#sourceType === 'passthrough') {
       addPageStyles(this, pageCardRules);
     }
-    this.#carousel.send({ type: 'items', items: this.#items.data });
+    sendCurrent(this.#carousel, { type: 'items', items: this.#items.data });
     const { count, wasMoved } = this.#slider;
-    this.#carousel.send({ type: 'place', count, wasMoved });
+    sendCurrent(this.#carousel, { type: 'place', count, wasMoved });
     // The slides may just have gone to their place
     const { index, last } = this.#slider.state;
-    this.#carousel.send({ type: 'at', index });
-    const speed = this.#playsByItself && last > 0 ? this.#options.autoplaySpeed : undefined;
-    this.#carousel.send({ type: 'play', speed });
+    const { reported } = this.#carousel.snapshot.context;
+    sendCurrent(this.#carousel, { type: 'at', index });
+    if (this.#carousel.snapshot.context.reported !== reported) {
+      // Not in the machine: a page may move the carousel now, which would undo what it remembers
+      this.dispatchEvent(new CustomEvent('slide-change', { detail: index }));
+    }
+    const speed = this.#playsByItself && last > 0 ? this.#options.autoplaySpeed : 0;
+    sendCurrent(this.#carousel, { type: 'play', speed });
   }
 
   get #playsByItself(): boolean {

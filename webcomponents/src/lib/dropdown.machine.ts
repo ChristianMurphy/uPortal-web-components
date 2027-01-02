@@ -3,10 +3,11 @@
  *
  * ```
  * closed   "toggle" opens it
- * open     listens to the page; "toggle", "leave" and "escape" close it
+ * open     "toggle", "leave" and "escape" close it
  * ```
  *
- * After Escape the focus goes back to the button.
+ * After Escape the focus goes back to the button. It listens to the page in both states, so that its
+ * listeners come before those that a page adds later and that could stop the event.
  */
 import { fromCallback, setup } from 'xstate';
 
@@ -26,11 +27,11 @@ export function createDropdownMachine({ listen, focusButton }: DropdownEffects) 
     actions: { focusButton },
   }).createMachine({
     id: 'dropdown',
+    invoke: { src: 'listen' },
     initial: 'closed',
     states: {
       closed: { on: { toggle: 'open' } },
       open: {
-        invoke: { src: 'listen' },
         on: {
           toggle: 'closed',
           leave: 'closed',

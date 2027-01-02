@@ -62,7 +62,9 @@ export class EscoHamburgerMenu extends EscoElement {
       effects: {
         opened: () => {
           const dialog = this.#dialog.value;
-          dialog?.showModal();
+          if (dialog?.open === false) {
+            dialog.showModal();
+          }
           // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
           dialog?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')?.focus();
         },
@@ -145,7 +147,7 @@ export class EscoHamburgerMenu extends EscoElement {
 
   override disconnectedCallback(): void {
     // Before Lit forgets the dialog and the machine stops
-    this.#menu.send({ type: 'hide' });
+    this.#dialog.value?.close();
     this.#menu.send({ type: 'closed' });
     super.disconnectedCallback();
   }
@@ -180,8 +182,11 @@ export class EscoHamburgerMenu extends EscoElement {
       <dialog
         ${ref(this.#dialog)}
         aria-label=${label}
-        @close=${() => {
-          this.#menu.send({ type: 'closed' });
+        @close=${(event: Event) => {
+          // The event comes late, and the dialog can be open again
+          if (!(event.currentTarget instanceof HTMLDialogElement && event.currentTarget.open)) {
+            this.#menu.send({ type: 'closed' });
+          }
         }}
       >
         ${

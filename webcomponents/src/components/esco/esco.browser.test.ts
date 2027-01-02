@@ -657,6 +657,26 @@ describe('esco-hamburger-menu', () => {
     expect(dialog.matches(':modal')).toBe(true);
   });
 
+  it('stays open when it was opened again right after a move', async () => {
+    const element = await fixture<EscoHamburgerMenu>('<esco-hamburger-menu></esco-hamburger-menu>');
+    const toggle = find(element, '.content-menu-toggle')!;
+    const dialog = find(element, 'dialog')!;
+    toggle.click();
+    await element.updateComplete;
+    element.parentElement!.append(element);
+    // Before the event that the first dialog has closed
+    toggle.click();
+    await element.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(toggle.ariaExpanded).toBe('true');
+    expect(dialog.matches(':modal')).toBe(true);
+    element.parentElement!.append(element);
+    expect(dialog.hasAttribute('open')).toBe(false);
+    toggle.click();
+    await element.updateComplete;
+    expect(dialog.matches(':modal')).toBe(true);
+  });
+
   it('shows content that the page adds while it is open', async () => {
     const element = await fixture<EscoHamburgerMenu>('<esco-hamburger-menu></esco-hamburger-menu>');
     await userEvent.click(find(element, '.content-menu-toggle')!);
