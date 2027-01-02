@@ -13,14 +13,17 @@
  * answer to an earlier request is ignored, because leaving the state stops the actor that waits for
  * it. When a refresh fails, the data stays as it was.
  */
-import { assign, fromPromise, setup } from 'xstate';
+import { createAsyncLogic, setup, types } from 'xstate';
+import { Held } from './held';
+import { eventsOf } from './schemas';
 import { problemKind, type ProblemKind } from '../lib/portal-api';
 
 export type Load<TRequest, TData> = (request: TRequest, signal: AbortSignal) => Promise<TData>;
 
 export interface ResourceContext<TRequest, TData> {
   request: TRequest | undefined;
-  data: TData | undefined;
+  /** Held, because a moved element would get a copy of it. */
+  data: Held<TData> | undefined;
   problem: ProblemKind | undefined;
 }
 
@@ -31,99 +34,74 @@ export type ResourceEvent<TRequest, TData> =
   | { type: 'change'; apply: (data: TData | undefined) => TData };
 
 export function createResourceMachine<TRequest, TData>(load: Load<TRequest, TData>) {
+  type Context = ResourceContext<TRequest, TData>;
+  const change = ({
+    context,
+    event,
+  }: {
+    context: Context;
+    event: { apply: (data: TData | undefined) => TData };
+  }): Partial<Context> => ({ data: new Held(event.apply(context.data?.value)), problem: undefined });
   return setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as {
-      context: ResourceContext<TRequest, TData>;
-      events: ResourceEvent<TRequest, TData>;
-    },
+    schemas: { context: types<Context>(), events: eventsOf<ResourceEvent<TRequest, TData>>() },
     actors: {
-      load: fromPromise<TData, { request: TRequest | undefined }>(({ input, signal }) =>
+      load: createAsyncLogic<TData, { request: TRequest | undefined }>({
         // The states that load are only entered after a request
-        load(input.request!, signal),
-      ),
+        run: ({ input, signal }) => load(input.request!, signal),
+      }),
     },
   }).createMachine({
     id: 'resource',
     context: { request: undefined, data: undefined, problem: undefined },
     initial: 'idle',
     on: {
-      load: {
-        guard: ({ context, event }) =>
-          JSON.stringify(event.request) !== JSON.stringify(context.request),
-        target: '.loading',
-        actions: assign({
-          request: ({ event }) => event.request,
-          data: undefined,
-          problem: undefined,
-        }),
-      },
+      load: ({ context, event }) =>
+        JSON.stringify(event.request) === JSON.stringify(context.request)
+          ? undefined
+          : {
+              target: '.loading',
+              context: { request: event.request, data: undefined, problem: undefined },
+            },
     },
     states: {
       idle: {},
       loading: {
-        on: {
-          change: {
-            target: 'refreshing',
-            actions: assign(({ context, event }) => ({
-              data: event.apply(context.data),
-              problem: undefined,
-            })),
-          },
-        },
+        on: { change: (given) => ({ target: 'refreshing', context: change(given) }) },
         invoke: {
           id: 'load',
           src: 'load',
           input: ({ context }) => ({ request: context.request }),
-          onDone: { target: 'ready', actions: assign({ data: ({ event }) => event.output }) },
-          onError: {
+          onDone: ({ event }) => ({ target: 'ready', context: { data: new Held(event.output) } }),
+          onError: ({ event }) => ({
             target: 'failed',
-            actions: assign({ problem: ({ event }) => problemKind(event.error) }),
-          },
+            context: { problem: problemKind(event.error) },
+          }),
         },
       },
       ready: {
         on: {
-          reload: 'refreshing',
-          change: {
-            actions: assign(({ context, event }) => ({
-              data: event.apply(context.data),
-              problem: undefined,
-            })),
-          },
+          reload: { target: 'refreshing' },
+          change: (given) => ({ context: change(given) }),
         },
       },
       refreshing: {
         on: {
           // The answer under way can be older than what happened now: ask again
           reload: { target: 'refreshing', reenter: true },
-          change: {
-            target: 'refreshing',
-            reenter: true,
-            actions: assign(({ context, event }) => ({
-              data: event.apply(context.data),
-              problem: undefined,
-            })),
-          },
+          change: (given) => ({ target: 'refreshing', reenter: true, context: change(given) }),
         },
         invoke: {
           id: 'refresh',
           src: 'load',
           input: ({ context }) => ({ request: context.request }),
-          onDone: { target: 'ready', actions: assign({ data: ({ event }) => event.output }) },
-          onError: 'ready',
+          onDone: ({ event }) => ({ target: 'ready', context: { data: new Held(event.output) } }),
+          onError: { target: 'ready' },
         },
       },
       failed: {
         on: {
-          reload: { target: 'loading', actions: assign({ problem: undefined }) },
-          change: {
-            target: 'ready',
-            actions: assign(({ context, event }) => ({
-              data: event.apply(context.data),
-              problem: undefined,
-            })),
-          },
+          reload: { target: 'loading', context: { problem: undefined } },
+          change: (given) => ({ target: 'ready', context: change(given) }),
         },
       },
     },

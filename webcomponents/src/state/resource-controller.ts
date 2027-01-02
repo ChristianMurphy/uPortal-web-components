@@ -51,7 +51,7 @@ export class ResourceController<TRequest extends object, TData> {
   }
 
   get data(): TData | undefined {
-    return this.#isCurrent ? this.#actor.snapshot.context.data : undefined;
+    return this.#isCurrent ? this.#actor.snapshot.context.data?.value : undefined;
   }
 
   get isLoading(): boolean {

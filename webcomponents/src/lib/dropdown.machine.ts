@@ -9,7 +9,8 @@
  * After Escape the focus goes back to the button. It listens to the page in both states, so that its
  * listeners come before those that a page adds later and that could stop the event.
  */
-import { fromCallback, setup } from 'xstate';
+import { createCallbackLogic, setup } from 'xstate';
+import { eventsOf } from '../state/schemas';
 import { guardEffects } from '../state/guard-effects';
 
 export type DropdownEvent = { type: 'toggle' } | { type: 'leave' } | { type: 'escape' };
@@ -23,21 +24,24 @@ export interface DropdownEffects {
 export function createDropdownMachine(effects: DropdownEffects) {
   const { listen, focusButton } = guardEffects(effects);
   return setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { events: DropdownEvent },
-    actors: { listen: fromCallback<DropdownEvent>(({ sendBack }) => listen(sendBack)) },
-    actions: { focusButton },
+    schemas: { events: eventsOf<DropdownEvent>() },
+    actors: {
+      listen: createCallbackLogic<DropdownEvent>(({ sendBack }) => listen(sendBack)),
+    },
   }).createMachine({
     id: 'dropdown',
     invoke: { src: 'listen' },
     initial: 'closed',
     states: {
-      closed: { on: { toggle: 'open' } },
+      closed: { on: { toggle: { target: 'open' } } },
       open: {
         on: {
-          toggle: 'closed',
-          leave: 'closed',
-          escape: { target: 'closed', actions: 'focusButton' },
+          toggle: { target: 'closed' },
+          leave: { target: 'closed' },
+          escape: (_, enq) => {
+            enq(focusButton);
+            return { target: 'closed' };
+          },
         },
       },
     },

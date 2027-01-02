@@ -16,7 +16,8 @@
  * `target` is where a scroll under way will end. The row (see slider-row.ts) measures and scrolls;
  * this decides when.
  */
-import { assign, enqueueActions, fromCallback, raise, setup } from 'xstate';
+import { createCallbackLogic, setup, types } from 'xstate';
+import { eventsOf } from '../state/schemas';
 import { guardEffects } from '../state/guard-effects';
 import type { Measured, SliderState } from './slider-row';
 
@@ -100,14 +101,42 @@ export function currentIndex({ index, last, target }: SliderContext): number {
 
 export function createSliderMachine(given: SliderEffects) {
   const effects = guardEffects(given);
-  const machine = setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { context: SliderContext; events: SliderEvent },
+  const endsSilently = ({ isCutShort }: SliderContext) => isCutShort || !effects.tellsEnd();
+  type Enqueue = ((effect: () => void) => void) & { raise: (event: SliderEvent) => void };
+
+  const arrange = (context: SliderContext, event: Measured, enq: Enqueue, isDragging: boolean) => {
+    // A scroll under way ends at once when the size changes, where it was going
+    const target = event.isResized && !isDragging ? undefined : context.target;
+    const isMoving = target !== undefined || isDragging;
+    const jumps = (event.isResized || event.isOther) && !isMoving;
+    enq(() => {
+      effects.arrange(!isMoving, jumps ? currentIndex(context) : undefined);
+    });
+    if (target !== undefined) {
+      // A scroll ends without an event when the list is hidden meanwhile
+      enq.raise({ type: 'wait' });
+    }
+    return { loops: event.loops, target };
+  };
+
+  const interrupt = (context: SliderContext, isFocus: boolean, enq: Enqueue) => {
+    const isCut = context.target !== undefined || isFocus;
+    if (isCut) {
+      enq.raise({ type: 'wait' });
+    }
+    enq(() => {
+      effects.letGo();
+    });
+    return { wasMoved: true, target: undefined, isCutShort: context.isCutShort || isCut };
+  };
+
+  return setup({
+    schemas: { context: types<SliderContext>(), events: eventsOf<SliderEvent>() },
     actors: {
-      listen: fromCallback<SliderEvent>(({ sendBack }) => effects.listen(sendBack)),
-      watchSizes: fromCallback<SliderEvent>(() => effects.watchSizes()),
+      listen: createCallbackLogic<SliderEvent>(({ sendBack }) => effects.listen(sendBack)),
+      watchSizes: createCallbackLogic<SliderEvent>(() => effects.watchSizes()),
       // Not an `after`, which does not go on when the element moves in the page
-      timer: fromCallback<SliderEvent, { time: number; event: SliderEvent }>(
+      timer: createCallbackLogic<SliderEvent, { time: number; event: SliderEvent }>(
         ({ input, sendBack }) => {
           const timer = setTimeout(() => {
             sendBack(input.event);
@@ -118,58 +147,7 @@ export function createSliderMachine(given: SliderEffects) {
         },
       ),
     },
-    actions: {
-      measure: effects.measure,
-      letGo: effects.letGo,
-      take: effects.take,
-      arrange: (_, { snaps, jumpTo }: { snaps: boolean; jumpTo: number | undefined }) => {
-        effects.arrange(snaps, jumpTo);
-      },
-      scroll: (_, scroll: Scroll) => {
-        effects.scroll(scroll);
-      },
-      settle: (_, settling: Settling) => {
-        effects.settle(settling);
-      },
-    },
-  });
-
-  const endsSilently = ({ isCutShort }: SliderContext) => isCutShort || !effects.tellsEnd();
-
-  const arrange = (isDragging: boolean) =>
-    machine.enqueueActions(({ context, event, enqueue }) => {
-      if (event.type !== 'measured') {
-        return;
-      }
-      // A scroll under way ends at once when the size changes, where it was going
-      const target = event.isResized && !isDragging ? undefined : context.target;
-      const isMoving = target !== undefined || isDragging;
-      const jumps = (event.isResized || event.isOther) && !isMoving;
-      enqueue.assign({ loops: event.loops, target });
-      enqueue({
-        type: 'arrange',
-        params: { snaps: !isMoving, jumpTo: jumps ? currentIndex(context) : undefined },
-      });
-      if (target !== undefined) {
-        // A scroll ends without an event when the list is hidden meanwhile
-        enqueue.raise({ type: 'wait' });
-      }
-    });
-
-  const interrupt = machine.enqueueActions(({ context, event, enqueue }) => {
-    const isCut = context.target !== undefined || (event.type === 'interrupted' && event.isFocus);
-    enqueue.assign({
-      wasMoved: true,
-      target: undefined,
-      isCutShort: context.isCutShort || isCut,
-    });
-    if (isCut) {
-      enqueue.raise({ type: 'wait' });
-    }
-    enqueue('letGo');
-  });
-
-  return machine.createMachine({
+  }).createMachine({
     id: 'slider',
     context: {
       index: 0,
@@ -183,9 +161,9 @@ export function createSliderMachine(given: SliderEffects) {
     states: {
       page: {
         initial: 'away',
-        on: { gone: '.away' },
+        on: { gone: { target: '.away' } },
         states: {
-          away: { on: { attached: 'there' } },
+          away: { on: { attached: { target: 'there' } } },
           there: {
             invoke: { src: 'listen' },
             initial: 'sized',
@@ -202,74 +180,67 @@ export function createSliderMachine(given: SliderEffects) {
       hold: {
         initial: 'free',
         on: {
-          gone: { target: '.free', actions: assign({ target: undefined, isCutShort: false }) },
-          measured: { actions: arrange(false) },
-          at: [
-            {
-              guard: ({ event }) => event.place === undefined,
-              actions: assign({ index: 0, last: 0, target: undefined }),
-            },
-            { actions: assign(({ event }) => ({ ...event.place })) },
-          ],
-          scroll: {
-            actions: enqueueActions(({ context, event, enqueue }) => {
-              const { target, distance, isInstant } = event;
-              const isThere = Math.abs(distance) < 1;
-              const wasUnderWay = isUnderWay(context);
-              enqueue.assign({ target });
-              enqueue({
-                type: 'scroll',
-                params: { distance, isInstant, isUnderWay: wasUnderWay },
-              });
-              if (isThere && wasUnderWay && !isInstant) {
-                // The row can have moved a little that the script does not see yet
-                enqueue.raise({ type: 'wait' });
-              } else if (isThere || isInstant) {
-                enqueue.raise({ type: 'still', isFromBrowser: false });
-              }
-            }),
+          gone: { target: '.free', context: { target: undefined, isCutShort: false } },
+          measured: ({ context, event }, enq) => ({
+            context: arrange(context, event, enq, false),
+          }),
+          at: ({ event: { place } }) => ({
+            context: place ? { ...place } : { index: 0, last: 0, target: undefined },
+          }),
+          scroll: ({ context, event }, enq) => {
+            const { target, distance, isInstant } = event;
+            const isThere = Math.abs(distance) < 1;
+            const wasUnderWay = isUnderWay(context);
+            enq(effects.scroll, { distance, isInstant, isUnderWay: wasUnderWay });
+            if (isThere && wasUnderWay && !isInstant) {
+              // The row can have moved a little that the script does not see yet
+              enq.raise({ type: 'wait' });
+            } else if (isThere || isInstant) {
+              enq.raise({ type: 'still', isFromBrowser: false });
+            }
+            return { context: { target } };
           },
-          still: [
-            { guard: () => !effects.isMeasured() },
-            {
+          still: ({ context: { target, isCutShort }, event }, enq) => {
+            if (!effects.isMeasured()) {
+              return undefined;
+            }
+            if (event.isFromBrowser && target !== undefined && !effects.isAt(target)) {
               // The end of an earlier scroll, which this one replaced: wait whether it goes on
-              guard: ({ context: { target }, event }) =>
-                event.isFromBrowser && target !== undefined && !effects.isAt(target),
-              actions: raise({ type: 'wait' }),
-            },
-            {
-              actions: [
-                {
-                  type: 'settle',
-                  params: ({ context }) => ({
-                    target: context.target,
-                    wasCutShort: context.isCutShort,
-                  }),
-                },
-                assign({ target: undefined, isCutShort: false }),
-              ],
-            },
-          ],
-          interrupted: [
-            { guard: ({ event }) => event.isTouch, target: '.touched', actions: interrupt },
-            { actions: interrupt },
-          ],
-          released: { target: '.free', actions: raise({ type: 'wait' }) },
-          dragged: {
-            target: '.dragging',
-            actions: [assign({ wasMoved: true, target: undefined }), 'take'],
+              enq.raise({ type: 'wait' });
+              return undefined;
+            }
+            enq(effects.settle, { target, wasCutShort: isCutShort });
+            return { context: { target: undefined, isCutShort: false } };
+          },
+          interrupted: ({ context, event }, enq) => ({
+            ...(event.isTouch ? { target: '.touched' as const } : {}),
+            context: interrupt(context, event.isFocus, enq),
+          }),
+          released: (_, enq) => {
+            enq.raise({ type: 'wait' });
+            return { target: '.free' };
+          },
+          dragged: (_, enq) => {
+            enq(effects.take);
+            return { target: '.dragging', context: { wasMoved: true, target: undefined } };
           },
         },
         states: {
           free: {},
           dragging: {
             on: {
-              measured: { actions: arrange(true) },
-              interrupted: { actions: interrupt },
-              released: { actions: raise({ type: 'wait' }) },
+              measured: ({ context, event }, enq) => ({
+                context: arrange(context, event, enq, true),
+              }),
+              interrupted: ({ context, event }, enq) => ({
+                context: interrupt(context, event.isFocus, enq),
+              }),
+              released: (_, enq) => {
+                enq.raise({ type: 'wait' });
+              },
               // The mouse decides where it stands still
               still: {},
-              dropped: 'free',
+              dropped: { target: 'free' },
             },
           },
           touched: { on: { still: {} } },
@@ -277,44 +248,42 @@ export function createSliderMachine(given: SliderEffects) {
       },
       wait: {
         initial: 'idle',
-        on: { gone: '.idle' },
+        on: { gone: { target: '.idle' } },
         states: {
           idle: {
             on: {
-              wait: 'waiting',
-              scrolled: { guard: ({ context }) => endsSilently(context), target: 'waiting' },
+              wait: { target: 'waiting' },
+              scrolled: ({ context }) =>
+                endsSilently(context) ? { target: 'waiting' } : undefined,
             },
           },
           waiting: {
             invoke: { src: 'timer', input: { time: STILL, event: { type: 'waited' } } },
-            // Starts the moment over. Written here and not for the whole part, because that would
-            // start the other parts over as well
             on: {
-              waited: {
-                target: 'idle',
-                actions: raise({ type: 'still', isFromBrowser: false }),
+              waited: (_, enq) => {
+                enq.raise({ type: 'still', isFromBrowser: false });
+                return { target: 'idle' };
               },
               wait: { target: 'waiting', reenter: true },
-              scrolled: [
-                {
-                  guard: ({ context }) => endsSilently(context),
-                  target: 'waiting',
-                  reenter: true,
-                },
-                { target: 'idle' },
-              ],
+              scrolled: ({ context }) =>
+                endsSilently(context) ? { target: 'waiting', reenter: true } : { target: 'idle' },
             },
           },
         },
       },
       look: {
         initial: 'seen',
-        on: { gone: '.seen', measured: '.seen' },
+        on: { gone: { target: '.seen' }, measured: { target: '.seen' } },
         states: {
-          seen: { on: { unseen: 'unseen' } },
+          seen: { on: { unseen: { target: 'unseen' } } },
           unseen: {
             invoke: { src: 'timer', input: { time: APPEARANCE, event: { type: 'look' } } },
-            on: { unseen: { target: 'unseen', reenter: true }, look: { actions: 'measure' } },
+            on: {
+              unseen: { target: 'unseen', reenter: true },
+              look: (_, enq) => {
+                enq(effects.measure);
+              },
+            },
           },
         },
       },

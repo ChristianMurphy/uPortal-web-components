@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { createActor, waitFor } from 'xstate';
 import { favoriteMachine } from '../components/esco/favorite.machine';
 import { PortalError } from '../lib/portal-api';
+import { Held } from './held';
 import { createResourceMachine } from './resource.machine';
 
 /** A load that the test answers. */
@@ -30,7 +31,7 @@ describe('the resource machine', () => {
     expect(actor.getSnapshot().value).toBe('loading');
     calls[0]?.resolve('A');
     const { context } = await waitFor(actor, (snapshot) => snapshot.matches('ready'));
-    expect(context.data).toBe('A');
+    expect(context.data?.value).toBe('A');
   });
 
   it('ignores the answer to an earlier request', async () => {
@@ -41,7 +42,7 @@ describe('the resource machine', () => {
     calls[0]?.resolve('A');
     calls[1]?.resolve('B');
     const { context } = await waitFor(actor, (snapshot) => snapshot.matches('ready'));
-    expect(context.data).toBe('B');
+    expect(context.data?.value).toBe('B');
   });
 
   it('says why it failed, and tries again', async () => {
@@ -63,22 +64,22 @@ describe('the resource machine', () => {
     await waitFor(actor, (snapshot) => snapshot.matches('ready'));
     actor.send({ type: 'reload' });
     expect(actor.getSnapshot().value).toBe('refreshing');
-    expect(actor.getSnapshot().context.data).toBe('A');
+    expect(actor.getSnapshot().context.data?.value).toBe('A');
     calls[1]?.reject(new Error('down'));
     await waitFor(actor, (snapshot) => snapshot.matches('ready'));
-    expect(actor.getSnapshot().context.data).toBe('A');
+    expect(actor.getSnapshot().context.data?.value).toBe('A');
 
     actor.send({ type: 'reload' });
     actor.send({ type: 'change', apply: () => 'own' });
     // The answer that was under way is older than the change
     expect(calls[2]?.signal.aborted).toBe(true);
-    expect(actor.getSnapshot().context.data).toBe('own');
+    expect(actor.getSnapshot().context.data?.value).toBe('own');
     calls[2]?.resolve('old');
     calls[3]?.resolve('A2');
     await waitFor(actor, (snapshot) => snapshot.matches('ready'));
-    expect(actor.getSnapshot().context.data).toBe('A2');
+    expect(actor.getSnapshot().context.data?.value).toBe('A2');
     actor.send({ type: 'change', apply: (data) => `${data} and own` });
-    expect(actor.getSnapshot().context.data).toBe('A2 and own');
+    expect(actor.getSnapshot().context.data?.value).toBe('A2 and own');
   });
 
   it('reads once more when it is told to while it reads again', async () => {
@@ -91,7 +92,7 @@ describe('the resource machine', () => {
     calls[1]?.resolve('old');
     calls[2]?.resolve('new');
     await waitFor(actor, (snapshot) => snapshot.matches('ready'));
-    expect(actor.getSnapshot().context.data).toBe('new');
+    expect(actor.getSnapshot().context.data?.value).toBe('new');
   });
 
   it('shows a change before it has data, and after a failure', async () => {
@@ -99,7 +100,7 @@ describe('the resource machine', () => {
     actor.send({ type: 'load', request: '/a' });
     actor.send({ type: 'change', apply: (data) => data ?? 'own' });
     expect(actor.getSnapshot().value).toBe('refreshing');
-    expect(actor.getSnapshot().context.data).toBe('own');
+    expect(actor.getSnapshot().context.data?.value).toBe('own');
     expect(calls).toHaveLength(2);
 
     actor.send({ type: 'load', request: '/b' });
@@ -107,7 +108,7 @@ describe('the resource machine', () => {
     await waitFor(actor, (snapshot) => snapshot.matches('failed'));
     actor.send({ type: 'change', apply: (data) => data ?? 'own' });
     expect(actor.getSnapshot().value).toBe('ready');
-    expect(actor.getSnapshot().context).toMatchObject({ data: 'own', problem: undefined });
+    expect(actor.getSnapshot().context).toMatchObject({ data: new Held('own'), problem: undefined });
   });
 });
 

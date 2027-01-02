@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { createActor } from 'xstate';
+import { restoreActor } from 'xstate/persist';
 import { TooLongError } from '../lib/patience';
 import { createFillMachine, type Finish, type Make } from './fill.machine';
 import { Held } from './held';
@@ -23,11 +24,11 @@ describe('the fill machine', () => {
     const actor = createActor(createFillMachine<string>()).start();
     const make = vi.fn<Make<string>>(() => 'one');
     actor.send({ type: 'fill', values: ['a', 1], make });
-    expect(actor.getSnapshot().context.result).toBe('one');
+    expect(actor.getSnapshot().context.result?.value).toBe('one');
     actor.send({ type: 'fill', values: ['a', 1], make });
     expect(make).toHaveBeenCalledTimes(1);
     actor.send({ type: 'fill', values: ['a', 2], make: () => 'two' });
-    expect(actor.getSnapshot().context.result).toBe('two');
+    expect(actor.getSnapshot().context.result?.value).toBe('two');
   });
 
   it('has no result after an error, and does not try again by itself', () => {
@@ -38,7 +39,7 @@ describe('the fill machine', () => {
     });
     actor.send({ type: 'fill', values: ['b'], make });
     expect(actor.getSnapshot().value).toBe('failed');
-    expect(actor.getSnapshot().context.result).toBeUndefined();
+    expect(actor.getSnapshot().context.result?.value).toBeUndefined();
     vi.advanceTimersByTime(5000);
     expect(make).toHaveBeenCalledTimes(1);
   });
@@ -50,7 +51,7 @@ describe('the fill machine', () => {
     expect(actor.getSnapshot().value).toBe('failed');
     vi.advanceTimersByTime(5000);
     expect(make.mock.calls).toEqual([[false], [true]]);
-    expect(actor.getSnapshot().context.result).toBe('late');
+    expect(actor.getSnapshot().context.result?.value).toBe('late');
   });
 
   it('does not try again for values that are gone', () => {
@@ -60,7 +61,7 @@ describe('the fill machine', () => {
     actor.send({ type: 'fill', values: ['b'], make: () => 'new' });
     vi.advanceTimersByTime(5000);
     expect(make).toHaveBeenCalledTimes(1);
-    expect(actor.getSnapshot().context.result).toBe('new');
+    expect(actor.getSnapshot().context.result?.value).toBe('new');
   });
 
   it('goes on with each result, and is done when that is over', async () => {
@@ -114,10 +115,10 @@ describe('the fill machine', () => {
     actor.send({ type: 'fill', values: [circle], make });
     const snapshot = actor.getPersistedSnapshot();
     actor.stop();
-    const other = createActor(machine, { snapshot }).start();
+    const other = restoreActor(machine, snapshot as never).start();
     other.send({ type: 'fill', values: [circle], make });
     expect(make).toHaveBeenCalledTimes(1);
-    expect(other.getSnapshot().context.result).toBe('one');
+    expect(other.getSnapshot().context.result?.value).toBe('one');
   });
 });
 

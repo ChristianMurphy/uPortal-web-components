@@ -1,18 +1,19 @@
 import { html, LitElement } from 'lit';
 import { afterEach, expect, it } from 'vite-plus/test';
-import { assign, setup } from 'xstate';
+import { setup, types } from 'xstate';
+import { eventsOf } from './schemas';
 import { cleanupFixtures, fixture } from '../test-support/fixture';
 import { ActorController } from './actor-controller';
 import { sendCurrent } from './send-current';
 
 const machine = setup({
-  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- XState reads the machine's types from it
-  types: {} as { context: { seen: number[] }; events: { type: 'see'; value: number } },
+  schemas: {
+    context: types<{ seen: number[] }>(),
+    events: eventsOf<{ type: 'see'; value: number }>(),
+  },
 }).createMachine({
   context: { seen: [] },
-  on: {
-    see: { actions: assign({ seen: ({ context, event }) => [...context.seen, event.value] }) },
-  },
+  on: { see: ({ context, event }) => ({ context: { seen: [...context.seen, event.value] } }) },
 });
 
 class TestCurrent extends LitElement {

@@ -12,7 +12,8 @@
  * "fill" with the same values does nothing. With others it starts over, and leaving a state stops
  * what still works on the earlier ones.
  */
-import { assign, fromCallback, fromPromise, setup } from 'xstate';
+import { createAsyncLogic, createCallbackLogic, setup, types } from 'xstate';
+import { eventsOf } from './schemas';
 import { runAgain } from '../lib/patience';
 import { Held } from './held';
 import { logError } from './log-error';
@@ -30,7 +31,7 @@ export interface FillContext<T> {
   values: Held<readonly unknown[]>;
   make: Make<T> | undefined;
   isAgain: boolean;
-  result: T | undefined;
+  result: Held<T> | undefined;
   error: Held<unknown>;
 }
 
@@ -44,13 +45,12 @@ export function isMadeFrom<T>({ values }: FillContext<T>, wanted: readonly unkno
 
 export function createFillMachine<T>(finish?: Finish<T>) {
   return setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { context: FillContext<T>; events: FillEvent<T> },
+    schemas: { context: types<FillContext<T>>(), events: eventsOf<FillEvent<T>>() },
     actors: {
-      finish: fromPromise<void, { result: T | undefined }>(async ({ input }) =>
-        finish?.(input.result),
-      ),
-      retry: fromCallback<FillEvent<T>, Held<unknown>>(({ input, sendBack }) => {
+      finish: createAsyncLogic<void, { result: Held<T> | undefined }>({
+        run: async ({ input }) => finish?.(input.result?.value),
+      }),
+      retry: createCallbackLogic<FillEvent<T>, Held<unknown>>(({ input, sendBack }) => {
         let isLeft = false;
         runAgain(input.value, () => {
           if (!isLeft) {
@@ -65,64 +65,62 @@ export function createFillMachine<T>(finish?: Finish<T>) {
   }).createMachine({
     id: 'fill',
     context: {
-      values: new Held([]),
+      values: new Held<readonly unknown[]>([]),
       make: undefined,
       isAgain: false,
       result: undefined,
-      error: new Held(undefined),
+      error: new Held<unknown>(undefined),
     },
     initial: 'empty',
     on: {
-      fill: {
-        guard: ({ context, event }) => !isMadeFrom(context, event.values),
-        target: '.filling',
-        actions: assign(({ event }) => ({
-          values: new Held(event.values),
-          make: event.make,
-          isAgain: false,
-        })),
-      },
+      fill: ({ context, event }) =>
+        isMadeFrom(context, event.values)
+          ? undefined
+          : {
+              target: '.filling',
+              context: { values: new Held(event.values), make: event.make, isAgain: false },
+            },
     },
     states: {
       empty: {},
       filling: {
-        entry: ({ context: { make, isAgain }, self }) => {
-          try {
-            // Only entered with something to make
-            self.send({ type: 'made', result: make!(isAgain) });
-          } catch (error) {
-            console.error(error);
-            self.send({ type: 'failed', error });
-          }
+        entry: ({ context: { make, isAgain }, self }, enq) => {
+          enq(() => {
+            try {
+              // Only entered with something to make
+              self.send({ type: 'made', result: make!(isAgain) });
+            } catch (error) {
+              console.error(error);
+              self.send({ type: 'failed', error });
+            }
+          });
         },
         on: {
-          made: {
+          made: ({ event: { result } }) => ({
             target: finish ? 'finishing' : 'done',
-            actions: assign({ result: ({ event }) => event.result }),
-          },
-          failed: {
+            context: { result: new Held(result) },
+          }),
+          failed: ({ event: { error } }) => ({
             target: 'failed',
-            actions: assign({ result: undefined, error: ({ event }) => new Held(event.error) }),
-          },
+            context: { result: undefined, error: new Held(error) },
+          }),
         },
       },
       finishing: {
         invoke: {
           src: 'finish',
           input: ({ context }) => ({ result: context.result }),
-          onDone: 'done',
-          onError: {
-            target: 'done',
-            actions: ({ event }) => {
-              logError('What follows the markup failed.', event.error);
-            },
+          onDone: { target: 'done' },
+          onError: ({ event: { error } }, enq) => {
+            enq(logError, 'What follows the markup failed.', error);
+            return { target: 'done' };
           },
         },
       },
       done: {},
       failed: {
         invoke: { src: 'retry', input: ({ context }) => context.error },
-        on: { again: { target: 'filling', actions: assign({ isAgain: true }) } },
+        on: { again: { target: 'filling', context: { isAgain: true } } },
       },
     },
   });

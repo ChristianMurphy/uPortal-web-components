@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vite-plus/test';
 import { createActor, type Actor, type AnyStateMachine } from 'xstate';
+import { restoreActor } from 'xstate/persist';
 import { createCarouselMachine } from '../components/content-carousel/carousel.machine';
 import { resolveOptions } from '../components/content-carousel/slick-options';
 import { slideMachine } from '../components/dashboard/slide.machine';
@@ -27,7 +28,7 @@ function lasting<TEvent>() {
 function moved<T extends AnyStateMachine>(actor: Actor<T>, machine: T): Actor<T> {
   const snapshot = actor.getPersistedSnapshot();
   actor.stop();
-  return createActor(machine, { snapshot, input: undefined }).start();
+  return restoreActor(machine, snapshot as never).start();
 }
 
 describe('the resource machine', () => {

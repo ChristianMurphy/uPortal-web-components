@@ -14,7 +14,6 @@ import { ActorController, toCustomEvent, type ActorControllerOptions } from './a
 
 /** A counter that can also load a label through an invoked promise. */
 const counterMachine = setup({
-  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- XState reads the machine's types from it
   types: {} as {
     context: { count: number; label: string };
     events:

@@ -12,10 +12,11 @@
  *
  * The element tells what it rendered with "items", "place", "at" and "play", after each update.
  */
-import { assign, fromCallback, setup } from 'xstate';
+import { createCallbackLogic, setup, types } from 'xstate';
 import type { Direction } from '../../lib/slider';
 import { guardEffects } from '../../state/guard-effects';
 import { Held } from '../../state/held';
+import { eventsOf } from '../../state/schemas';
 import type { SlickOptions } from './slick-options';
 
 export interface Move {
@@ -66,27 +67,18 @@ export interface CarouselEffects {
 export function createCarouselMachine(options: SlickOptions, given: CarouselEffects) {
   const effects = guardEffects(given);
   return setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { context: CarouselContext; events: CarouselEvent },
+    schemas: { context: types<CarouselContext>(), events: eventsOf<CarouselEvent>() },
     actors: {
-      autoplay: fromCallback<CarouselEvent, number>(({ input, sendBack }) =>
+      autoplay: createCallbackLogic<CarouselEvent, number>(({ input, sendBack }) =>
         effects.autoplay(input, sendBack),
       ),
-      watchSizes: fromCallback<CarouselEvent>(() => effects.watchSizes()),
-    },
-    actions: {
-      place: () => {
-        effects.place();
-      },
-      go: (_, move: Move) => {
-        effects.go(move);
-      },
+      watchSizes: createCallbackLogic<CarouselEvent>(() => effects.watchSizes()),
     },
   }).createMachine({
     id: 'carousel',
     context: {
       options,
-      items: new Held(undefined),
+      items: new Held<unknown>(undefined),
       tried: 0,
       reported: 0,
       announcement: '',
@@ -95,47 +87,41 @@ export function createCarouselMachine(options: SlickOptions, given: CarouselEffe
     type: 'parallel',
     invoke: { src: 'watchSizes' },
     on: {
-      options: {
-        guard: ({ context, event }) =>
-          JSON.stringify(event.options) !== JSON.stringify(context.options),
-        actions: assign({ options: ({ event }) => event.options }),
-      },
-      at: {
-        guard: ({ context, event }) => event.index !== context.reported,
-        actions: assign({ reported: ({ event }) => event.index }),
-      },
+      options: ({ context, event }) =>
+        JSON.stringify(event.options) === JSON.stringify(context.options)
+          ? undefined
+          : { context: { options: event.options } },
+      at: ({ context, event: { index } }) =>
+        index === context.reported ? undefined : { context: { reported: index } },
     },
     states: {
       place: {
         initial: 'waiting',
         on: {
-          items: {
-            guard: ({ context, event }) => event.items !== context.items.value,
-            target: '.waiting',
-            actions: assign({ items: ({ event }) => new Held(event.items), tried: 0 }),
-          },
+          items: ({ context, event: { items } }) =>
+            items === context.items.value
+              ? undefined
+              : { target: '.waiting', context: { items: new Held(items), tried: 0 } },
         },
         states: {
           waiting: {
             on: {
-              place: [
-                {
-                  guard: ({ context, event }) => context.tried > 0 && event.wasMoved,
-                  target: 'placed',
-                },
-                { guard: ({ context, event }) => event.count !== context.tried, actions: 'place' },
-              ],
-              tried: [
-                {
-                  guard: ({ event }) => event.isDone,
-                  target: 'placed',
-                },
-                {
-                  guard: ({ context, event }) => event.count !== context.tried,
-                  actions: assign({ tried: ({ event }) => event.count }),
-                },
-              ],
-              go: 'placed',
+              place: ({ context, event }, enq) => {
+                if (context.tried > 0 && event.wasMoved) {
+                  return { target: 'placed' };
+                }
+                if (event.count !== context.tried) {
+                  enq(effects.place);
+                }
+                return undefined;
+              },
+              tried: ({ context, event: { count, isDone } }) =>
+                isDone
+                  ? { target: 'placed' }
+                  : count === context.tried
+                    ? undefined
+                    : { context: { tried: count } },
+              go: { target: 'placed' },
             },
           },
           placed: {},
@@ -144,19 +130,15 @@ export function createCarouselMachine(options: SlickOptions, given: CarouselEffe
       // XState skips the handlers of the whole machine when one of its parts has one for the event
       moves: {
         on: {
-          go: {
-            actions: [
-              { type: 'go', params: ({ event }) => event },
-              assign({
-                announcement: ({ context, event }) => event.text ?? context.announcement,
-              }),
-            ],
+          go: ({ context, event: { type: _type, ...move } }, enq) => {
+            enq(effects.go, move);
+            return { context: { announcement: move.text ?? context.announcement } };
           },
           // What it says is about slides that are gone
-          place: {
-            guard: ({ context, event }) => event.count === 0 && context.announcement !== '',
-            actions: assign({ announcement: '' }),
-          },
+          place: ({ context, event }) =>
+            event.count === 0 && context.announcement !== ''
+              ? { context: { announcement: '' } }
+              : undefined,
         },
       },
       motion: {
@@ -164,30 +146,24 @@ export function createCarouselMachine(options: SlickOptions, given: CarouselEffe
         states: {
           still: {
             on: {
-              play: {
-                guard: ({ event }) => event.speed > 0,
-                target: 'moving',
-                actions: assign({ speed: ({ event }) => event.speed }),
-              },
-              togglePause: 'paused',
+              play: ({ event: { speed } }) =>
+                speed > 0 ? { target: 'moving', context: { speed } } : undefined,
+              togglePause: { target: 'paused' },
             },
           },
           moving: {
             invoke: { src: 'autoplay', input: ({ context }) => context.speed },
             on: {
-              play: [
-                { guard: ({ event }) => event.speed === 0, target: 'still' },
-                {
-                  guard: ({ context, event }) => event.speed !== context.speed,
-                  target: 'moving',
-                  reenter: true,
-                  actions: assign({ speed: ({ event }) => event.speed }),
-                },
-              ],
-              togglePause: 'paused',
+              play: ({ context, event: { speed } }) =>
+                speed === 0
+                  ? { target: 'still' }
+                  : speed === context.speed
+                    ? undefined
+                    : { target: 'moving', reenter: true, context: { speed } },
+              togglePause: { target: 'paused' },
             },
           },
-          paused: { on: { togglePause: 'still' } },
+          paused: { on: { togglePause: { target: 'still' } } },
         },
       },
     },

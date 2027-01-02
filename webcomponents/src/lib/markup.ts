@@ -181,7 +181,7 @@ export class Markup {
 
   /** Adopts each style sheet as soon as it is there, in the order of the markup. */
   async #showStyles(styles: readonly FoundStyle[]): Promise<void> {
-    const isShown = () => this.#actor.snapshot.context.result === styles;
+    const isShown = () => this.#actor.snapshot.context.result?.value === styles;
     const found = styles
       // The last of the same counts
       .filter((style, index) => !styles.slice(index + 1).some((later) => isSame(style, later)))

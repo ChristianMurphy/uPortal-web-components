@@ -2,7 +2,8 @@
  * One value that the browser tells about, such as the size of an element, as an XState machine with
  * a single state. It watches while the element is in the page.
  */
-import { assign, fromCallback, setup } from 'xstate';
+import { createCallbackLogic, setup, types } from 'xstate';
+import { eventsOf } from './schemas';
 import { guardEffects } from './guard-effects';
 
 /** Starts to watch, and gives the function that stops it. */
@@ -18,10 +19,9 @@ function isSame(one: unknown, other: unknown): boolean {
 export function createWatchMachine<T>(initial: T, given: Watch<T>) {
   const { watch } = guardEffects({ watch: given });
   return setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { context: { value: T }; events: WatchEvent<T> },
+    schemas: { context: types<{ value: T }>(), events: eventsOf<WatchEvent<T>>() },
     actors: {
-      watch: fromCallback<WatchEvent<T>>(({ sendBack }) =>
+      watch: createCallbackLogic<WatchEvent<T>>(({ sendBack }) =>
         watch((value) => {
           sendBack({ type: 'change', value });
         }),
@@ -32,10 +32,8 @@ export function createWatchMachine<T>(initial: T, given: Watch<T>) {
     context: { value: initial },
     invoke: { src: 'watch' },
     on: {
-      change: {
-        guard: ({ context, event }) => !isSame(context.value, event.value),
-        actions: assign({ value: ({ event }) => event.value }),
-      },
+      change: ({ context, event: { value } }) =>
+        isSame(context.value, value) ? undefined : { context: { value } },
     },
   });
 }

@@ -20,7 +20,7 @@
     "dompurify": "3.5.2",
     "lit": "3.3.3",
     "match-sorter": "8.3.0",
-    "xstate": "5.33.2"
+    "xstate": "6.0.0-beta.16"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
@@ -28,7 +28,6 @@
     "@vitest/browser": "5.1.2",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "@xstate/graph": "3.0.4",
     "axe-core": "4.14.0",
     "playwright": "1.66.1",
     "vite-plus": "1.12.0"

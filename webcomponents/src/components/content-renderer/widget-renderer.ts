@@ -182,7 +182,7 @@ export class WidgetRenderer extends LitElement {
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
     const { context } = this.#made.snapshot;
-    const made = isMadeFrom(context, this.#values) ? context.result : undefined;
+    const made = isMadeFrom(context, this.#values) ? context.result?.value : undefined;
     this.#markup.show(made?.html ?? '', made?.options ?? this.#options);
   }
 

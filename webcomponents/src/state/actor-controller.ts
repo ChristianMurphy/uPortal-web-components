@@ -44,6 +44,7 @@ import {
   type SnapshotFrom,
   type Subscription,
 } from 'xstate';
+import { restoreActor } from 'xstate/persist';
 import { logError, runSafely } from './log-error';
 
 /**
@@ -168,7 +169,7 @@ export class ActorController<
       this.#queue.push(event);
       return;
     }
-    this.#actor.send(event);
+    this.#actor.send(event as never);
   }
 
   hostConnected(): void {
@@ -183,10 +184,10 @@ export class ActorController<
     const persisted = this.#persisted;
     const failedBefore = persisted?.status === 'error';
     // Input only matters for a new actor; a restored one keeps its context
-    const actor = createActor(this.#machine, {
-      input: persisted === undefined ? this.#options.input?.() : undefined,
-      snapshot: persisted,
-    });
+    const actor =
+      persisted === undefined
+        ? createActor(this.#machine, { input: this.#options.input?.() } as never)
+        : restoreActor(this.#machine, persisted as never);
     this.#persisted = undefined;
     this.#actor = actor;
     this.#subscriptions = [

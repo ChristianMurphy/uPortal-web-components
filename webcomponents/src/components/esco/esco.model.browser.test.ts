@@ -1,10 +1,10 @@
 /**
- * Model-based tests: @xstate/graph walks the resource machine and the favorite machine, and the real
+ * Model-based tests: xstate/graph walks the resource machine and the favorite machine, and the real
  * `<esco-content-grid>` and `<esco-action-favorites>` replay each path in Chromium, answering their
  * REST calls as the path says. After every step the element must show what the machine's state
  * stands for, and axe must find nothing in the state the path reaches.
  */
-import { getShortestPaths, getSimplePaths, type StatePath } from '@xstate/graph';
+import { getShortestPaths, getSimplePaths, type StatePath } from 'xstate/graph';
 import type { LitElement } from 'lit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser';
@@ -89,10 +89,10 @@ describe('the resource machine, in esco-content-grid', () => {
   type Resource = StatePath<ReturnType<typeof machine.getInitialSnapshot>, EventObject>;
 
   const outcomes = (id: 'load' | 'refresh') => [
-    { type: `xstate.done.actor.${id}`, output: [MAP] },
-    { type: `xstate.done.actor.${id}`, output: [] },
-    { type: `xstate.error.actor.${id}`, error: new PortalError('failed', '500') },
-    { type: `xstate.error.actor.${id}`, error: new PortalError('signed-out', '401') },
+    { type: 'xstate.done.actor', actorId: id, output: [MAP] },
+    { type: 'xstate.done.actor', actorId: id, output: [] },
+    { type: 'xstate.error.actor', actorId: id, error: new PortalError('failed', '500') },
+    { type: 'xstate.error.actor', actorId: id, error: new PortalError('signed-out', '401') },
   ];
   const events = [
     { type: 'load', request: { url: REGISTRY, userInfoUrl: undefined } },
@@ -104,7 +104,7 @@ describe('the resource machine, in esco-content-grid', () => {
     events: ((snapshot: AnyMachineSnapshot) =>
       // The element asks once when it connects; the user reloads where there is something to reload
       snapshot.matches('idle') ? events.slice(0, 1) : events.slice(1)) as never,
-    serializeState: ({ value, context }) => JSON.stringify([value, context.data, context.problem]),
+    serializeState: ({ value, context }) => JSON.stringify([value, context.data?.value, context.problem]),
   }) as unknown as Resource[];
 
   it('reaches every state', () => {
@@ -175,8 +175,8 @@ describe('the favorite machine, in esco-action-favorites', () => {
   const paths = getSimplePaths(favoriteMachine, {
     events: [
       { type: 'toggle', saving: Promise.resolve() },
-      { type: 'xstate.done.actor.save' },
-      { type: 'xstate.error.actor.save', error: new Error('500') },
+      { type: 'xstate.done.actor', actorId: 'save' },
+      { type: 'xstate.error.actor', actorId: 'save', error: new Error('500') },
     ] as never,
     serializeState: ({ value }) => JSON.stringify(value) as never,
   });

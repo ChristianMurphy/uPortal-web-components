@@ -10,7 +10,8 @@
  *
  * It follows the mouse everywhere in the window while a button is pressed.
  */
-import { assign, fromCallback, setup } from 'xstate';
+import { createCallbackLogic, setup, types } from 'xstate';
+import { eventsOf } from '../state/schemas';
 import { guardEffects } from '../state/guard-effects';
 
 /** A press that moves less than this is a click. */
@@ -47,24 +48,13 @@ export interface DragEffects {
 export function createDragMachine(given: DragEffects) {
   const effects = guardEffects(given);
   return setup({
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
-    types: {} as { context: DragContext; events: DragEvent },
+    schemas: { context: types<DragContext>(), events: eventsOf<DragEvent>() },
     actors: {
-      followMouse: fromCallback<DragEvent>(({ sendBack }) => effects.followMouse(sendBack)),
-      swallowClick: fromCallback<DragEvent>(({ sendBack }) => effects.swallowClick(sendBack)),
-      grab: fromCallback<DragEvent, number>(({ input }) => effects.grab(input)),
-    },
-    actions: {
-      start: effects.start,
-      move: (_, by: number) => {
-        effects.move(by);
-      },
-      end: (_, moved: number) => {
-        effects.end(moved);
-      },
-    },
-    guards: {
-      isOther: ({ context }, id: number) => id !== context.id,
+      followMouse: createCallbackLogic<DragEvent>(({ sendBack }) => effects.followMouse(sendBack)),
+      swallowClick: createCallbackLogic<DragEvent>(({ sendBack }) =>
+        effects.swallowClick(sendBack),
+      ),
+      grab: createCallbackLogic<DragEvent, number>(({ input }) => effects.grab(input)),
     },
   }).createMachine({
     id: 'drag',
@@ -78,54 +68,43 @@ export function createDragMachine(given: DragEffects) {
         states: {
           pressed: {
             on: {
-              move: [
-                { guard: { type: 'isOther', params: ({ event }) => event.id } },
-                {
-                  guard: ({ context, event }) => Math.abs(event.x - context.from) > CLICK,
-                  target: 'dragging',
-                  actions: [
-                    'start',
-                    { type: 'move', params: ({ context, event }) => event.x - context.x },
-                    assign({ x: ({ event }) => event.x }),
-                  ],
-                },
-              ],
-              end: [
-                { guard: { type: 'isOther', params: ({ event }) => event.id } },
-                { target: '#drag.idle' },
-              ],
+              move: ({ context, event: { id, x } }, enq) => {
+                if (id !== context.id || Math.abs(x - context.from) <= CLICK) {
+                  return undefined;
+                }
+                enq(effects.start);
+                enq(effects.move, x - context.x);
+                return { target: 'dragging', context: { x } };
+              },
+              end: ({ context, event }) =>
+                event.id === context.id ? { target: '#drag.idle' } : undefined,
             },
           },
           dragging: {
             invoke: { src: 'grab', input: ({ context }) => context.id },
             on: {
-              move: [
-                { guard: { type: 'isOther', params: ({ event }) => event.id } },
-                {
-                  actions: [
-                    { type: 'move', params: ({ context, event }) => event.x - context.x },
-                    assign({ x: ({ event }) => event.x }),
-                  ],
-                },
-              ],
-              end: [
-                { guard: { type: 'isOther', params: ({ event }) => event.id } },
-                {
-                  target: '#drag.released',
-                  actions: { type: 'end', params: ({ context, event }) => event.x - context.from },
-                },
-              ],
+              move: ({ context, event: { id, x } }, enq) => {
+                if (id !== context.id) {
+                  return undefined;
+                }
+                enq(effects.move, x - context.x);
+                return { context: { x } };
+              },
+              end: ({ context, event: { id, x } }, enq) => {
+                if (id !== context.id) {
+                  return undefined;
+                }
+                enq(effects.end, x - context.from);
+                return { target: '#drag.released' };
+              },
             },
           },
         },
       },
-      released: { invoke: { src: 'swallowClick' }, on: { over: 'idle' } },
+      released: { invoke: { src: 'swallowClick' }, on: { over: { target: 'idle' } } },
     },
     on: {
-      press: {
-        target: '.held',
-        actions: assign(({ event: { id, x } }) => ({ id, x, from: x })),
-      },
+      press: ({ event: { id, x } }) => ({ target: '.held', context: { id, x, from: x } }),
     },
   });
 }
