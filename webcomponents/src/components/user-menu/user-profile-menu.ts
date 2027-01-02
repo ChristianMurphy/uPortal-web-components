@@ -7,7 +7,9 @@ import { focusStyles } from '../../lib/notice';
 import { addPageStyles } from '../../lib/page-styles';
 import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { Slots } from '../../lib/slots';
+import { ActorController } from '../../state/actor-controller';
 import { ResourceController } from '../../state/resource-controller';
+import { pictureMachine } from './picture.machine';
 import { loadUser } from './user-api';
 
 const PROPERTIES = {
@@ -71,16 +73,16 @@ const PAGE_RULES = `
  * own content. Slots `header` and `footer` go above and below it.
  */
 export class UserProfileMenu extends LitElement {
-  static override properties = { ...PROPERTIES, hasBrokenPicture: { state: true } };
+  static override properties = PROPERTIES;
 
   declare oidcUrl: string;
   declare useInitials: boolean;
   declare useName: boolean;
-  declare private hasBrokenPicture: boolean;
 
   readonly #user = new ResourceController(this, loadUser);
   readonly #dropdown = new Dropdown(this);
   readonly #slots = new Slots(this);
+  readonly #picture = new ActorController(this, pictureMachine);
 
   static override styles = [
     focusStyles,
@@ -185,7 +187,7 @@ export class UserProfileMenu extends LitElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { hasBrokenPicture: false });
+    Object.assign(this, defaults(PROPERTIES));
   }
 
   override connectedCallback(): void {
@@ -196,9 +198,7 @@ export class UserProfileMenu extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     restoreDefaults(this, changed);
-    if (changed.has('oidcUrl')) {
-      this.hasBrokenPicture = false;
-    }
+    this.#picture.send({ type: 'source', source: this.oidcUrl });
     this.#user.request({ userInfoUrl: this.oidcUrl });
   }
 
@@ -234,12 +234,14 @@ export class UserProfileMenu extends LitElement {
   /** The picture, else the initials, else a person. The name beside it says who it is. */
   #renderAvatar(): TemplateResult {
     const { data: user } = this.#user;
-    if (user?.picture !== undefined && !this.useInitials && !this.hasBrokenPicture) {
+    const picture = user?.picture;
+    const { broken } = this.#picture.snapshot.context;
+    if (picture !== undefined && !this.useInitials && picture !== broken) {
       return html`<img
-        src=${user.picture}
+        src=${picture}
         alt=""
         @error=${() => {
-          this.hasBrokenPicture = true;
+          this.#picture.send({ type: 'broken', picture });
         }}
       />`;
     }

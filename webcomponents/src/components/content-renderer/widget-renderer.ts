@@ -5,9 +5,11 @@ import { cleanPart, Markup, type MarkupOptions } from '../../lib/markup';
 import { focusStyles, noticeStyles, problemNotice, statusNotice } from '../../lib/notice';
 import { parseUrl } from '../../lib/parse-url';
 import { data, defaults, restoreDefaults, text } from '../../lib/properties';
-import { runAgain, startWork } from '../../lib/patience';
+import { startWork } from '../../lib/patience';
 import { safeUrl } from '../../lib/safe-url';
 import { mayReceiveToken } from '../../lib/token-origins';
+import { ActorController } from '../../state/actor-controller';
+import { createFillMachine } from '../../state/fill.machine';
 import { ResourceController } from '../../state/resource-controller';
 import {
   catalog,
@@ -64,13 +66,11 @@ export class WidgetRenderer extends LitElement {
   declare customElements: string;
 
   readonly #content = new ResourceController(this, loadData);
-  /** Whether the template is filled again after others used the time. */
-  #isAgain = false;
   readonly #markup = new Markup(this, () => catalog.text('status.failed'));
+  /** What the template makes; no result when it cannot be filled. */
+  readonly #made = new ActorController(this, createFillMachine<string>());
+  /** The config as it was read, to read it once. */
   #settings: JsonObject = {};
-  /** What the template makes, or undefined when it cannot be filled. */
-  #made: string | undefined;
-  #filledWith: readonly unknown[] = [];
 
   static override styles = [
     noticeStyles,
@@ -144,42 +144,28 @@ export class WidgetRenderer extends LitElement {
     const loaded = this.#content.data;
     const content = this.url ? loaded?.json : {};
     const options = this.#options;
-    const values = [this.template, this.#settings, this.type, content, ...Object.values(options)];
-    if (values.every((value, index) => value === this.#filledWith[index])) {
-      return;
-    }
-    this.#filledWith = values;
-    const isAgain = this.#isAgain;
-    this.#isAgain = false;
-    if (this.url && loaded === undefined) {
-      this.#made = '';
-      return;
-    }
-    try {
-      this.#made = renderTemplate(
-        this.template,
-        { $root: { tabContext: this.type }, content, config: this.#settings },
-        options.isRaw
-          ? undefined
-          : (markup, isInForm, checkTime) => cleanPart(markup, options, isInForm, checkTime),
-        startWork(isAgain),
-      );
-    } catch (error) {
-      console.error(error);
-      this.#made = undefined;
-      runAgain(error, () => {
-        if (this.#filledWith === values) {
-          this.#isAgain = true;
-          this.#filledWith = [];
-          this.requestUpdate();
-        }
-      });
-    }
+    const { template, type } = this;
+    const config = this.#settings;
+    this.#made.send({
+      type: 'fill',
+      values: [template, config, type, content, ...Object.values(options)],
+      make: (isAgain) =>
+        this.url && loaded === undefined
+          ? ''
+          : renderTemplate(
+              template,
+              { $root: { tabContext: type }, content, config },
+              options.isRaw
+                ? undefined
+                : (markup, isInForm, checkTime) => cleanPart(markup, options, isInForm, checkTime),
+              startWork(isAgain),
+            ),
+    });
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    this.#markup.show(this.#made ?? '', this.#options);
+    this.#markup.show(this.#made.snapshot.context.result ?? '', this.#options);
   }
 
   protected override render(): TemplateResult {
@@ -190,7 +176,7 @@ export class WidgetRenderer extends LitElement {
       <div class="widget" tabindex="-1" data-retry-focus>
         ${
           failure === undefined
-            ? this.#made === undefined
+            ? this.#made.snapshot.matches('failed')
               ? html`<p class="notice" role="alert">${catalog.text('status.failed')}</p>`
               : html`<div class="foreign-content"></div>`
             : problemNotice(catalog, failure, () => {

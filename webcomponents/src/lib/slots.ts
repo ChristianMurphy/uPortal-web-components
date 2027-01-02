@@ -1,32 +1,26 @@
-import type { LitElement, ReactiveController } from 'lit';
+import type { LitElement } from 'lit';
+import { WatchController } from '../state/watch-controller';
 
 /** Tells which slots the page fills. It can do so later, also while a menu is open. */
-export class Slots implements ReactiveController {
-  readonly #host: LitElement;
-  readonly #observer = new MutationObserver(() => {
-    this.#host.requestUpdate();
-  });
+export class Slots {
+  readonly #names: WatchController<readonly string[]>;
 
   constructor(host: LitElement) {
-    this.#host = host;
-    host.addController(this);
+    this.#names = new WatchController<readonly string[]>(host, [], (tell) => {
+      const look = () => {
+        tell([...host.children].map((child) => child.slot));
+      };
+      const observer = new MutationObserver(look);
+      observer.observe(host, { childList: true, subtree: true, attributeFilter: ['slot'] });
+      // They may have changed while the element was not on the page
+      look();
+      return () => {
+        observer.disconnect();
+      };
+    });
   }
 
   has(name: string): boolean {
-    return [...this.#host.children].some((child) => child.slot === name);
-  }
-
-  hostConnected(): void {
-    this.#observer.observe(this.#host, {
-      childList: true,
-      subtree: true,
-      attributeFilter: ['slot'],
-    });
-    // They may have changed while the element was not on the page
-    this.#host.requestUpdate();
-  }
-
-  hostDisconnected(): void {
-    this.#observer.disconnect();
+    return this.#names.value.includes(name);
   }
 }

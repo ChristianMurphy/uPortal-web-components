@@ -7,6 +7,8 @@ import { focusStyles } from '../../lib/notice';
 import { defaults, flag, restoreDefaults, text } from '../../lib/properties';
 import { safeUrl } from '../../lib/safe-url';
 import { styles } from '../../lib/styles';
+import { ActorController } from '../../state/actor-controller';
+import { pictureMachine } from './picture.machine';
 
 const PROPERTIES = {
   displayName: text('display-name'),
@@ -33,7 +35,7 @@ const catalog = new Catalog({
  * shows the email address and the links to the account and out of the portal.
  */
 export class EyebrowUserInfo extends LitElement {
-  static override properties = { ...PROPERTIES, brokenPicture: { state: true } };
+  static override properties = PROPERTIES;
 
   declare displayName: string;
   declare email: string;
@@ -42,10 +44,9 @@ export class EyebrowUserInfo extends LitElement {
   declare logoutLink: string;
   declare menuIsDark: boolean;
   declare avatarSize: string;
-  /** An address without a picture, so that another one is tried again. */
-  declare private brokenPicture: string;
 
   readonly #dropdown = new Dropdown(this);
+  readonly #picture = new ActorController(this, pictureMachine);
 
   static override styles = [
     focusStyles,
@@ -168,7 +169,7 @@ export class EyebrowUserInfo extends LitElement {
 
   constructor() {
     super();
-    Object.assign(this, defaults(PROPERTIES), { brokenPicture: '' });
+    Object.assign(this, defaults(PROPERTIES));
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -228,13 +229,13 @@ export class EyebrowUserInfo extends LitElement {
   /** The picture, else a person. The name beside it says who it is. */
   #renderPicture() {
     const { picture } = this;
-    return picture === '' || picture === this.brokenPicture
+    return picture === '' || picture === this.#picture.snapshot.context.broken
       ? icons.user
       : html`<img
           src=${picture}
           alt=""
           @error=${() => {
-            this.brokenPicture = picture;
+            this.#picture.send({ type: 'broken', picture });
           }}
         />`;
   }
