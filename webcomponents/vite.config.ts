@@ -2,8 +2,8 @@ import { defineConfig } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 
 /**
- * The files to build, by the name a site loads: one for each package the site knows. A build makes
- * one file, so scripts/build.mjs runs one for each, with its name in COMPONENT.
+ * The files to build, by the name a site loads: one for each package the site knows, and one with all
+ * of them. A build makes one file, so scripts/build.mjs runs one for each, with its name in COMPONENT.
  */
 const entries: Readonly<Record<string, string>> = {
   'waffle-menu': 'src/components/waffle-menu/waffle-menu.ts',
@@ -14,6 +14,7 @@ const entries: Readonly<Record<string, string>> = {
   'user-profile-menu': 'src/components/user-menu/user-profile-menu.ts',
   'eyebrow-user-info': 'src/components/user-menu/eyebrow-user-info.ts',
   'sidebar-nav': 'src/components/sidebar-nav/sidebar-nav.ts',
+  'site-components': 'src/components/index.ts',
 };
 const component = process.env.COMPONENT ?? 'waffle-menu';
 

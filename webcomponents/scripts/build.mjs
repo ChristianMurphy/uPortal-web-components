@@ -1,4 +1,4 @@
-/** Builds each component into one file of its own, build/dist/<name>.js. */
+/** Builds each component into one file of its own, build/dist/<name>.js, and all into another. */
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ const names = [
   'sidebar-nav',
   'content',
   'dashboard',
+  'site-components',
 ];
 rmSync(join(root, 'build', 'dist'), { recursive: true, force: true });
 

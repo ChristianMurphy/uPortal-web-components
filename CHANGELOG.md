@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   dashboard or renderer.
 - api-template-vue is removed. Sites that use it stay on 1.40 or supply their own.
 
+### Features
+
+- site-components is a new package with all the components of `webcomponents` in one file, for pages that
+  use several. The single files stay.
+
 ## [1.40.2][]
 
 - fix(grid-carousel): Added missing title attribute to links

@@ -20,6 +20,7 @@ const PACKAGES = {
     description: 'The portlets of a region of the layout, in a carousel or a grid, for uPortal',
   },
   'sidebar-nav': { description: 'Topics with links for uPortal' },
+  'site-components': { description: 'All site components for uPortal in one file' },
 };
 
 const root = join(import.meta.dirname, '..');
