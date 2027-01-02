@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite-plus';
+import { defineConfig, type Plugin } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 
 /**
@@ -20,7 +20,23 @@ const component = process.env.COMPONENT ?? 'waffle-menu';
 // The browser tests' Chromium, when it is not the one the pinned Playwright expects
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM;
 
+/**
+ * Starts each file with a byte order mark. A browser reads a plain script in the encoding of its page,
+ * and on one that is not UTF-8 the texts were wrong without the mark, or the file was not valid.
+ */
+const byteOrderMark: Plugin = {
+  name: 'byte-order-mark',
+  generateBundle(_options, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type === 'chunk') {
+        file.code = `\uFEFF${file.code}`;
+      }
+    }
+  },
+};
+
 export default defineConfig({
+  plugins: [byteOrderMark],
   build: {
     outDir: 'build/dist',
     emptyOutDir: false,
