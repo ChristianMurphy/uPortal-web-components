@@ -46,6 +46,9 @@ export class EscoHamburgerMenu extends EscoElement {
   readonly #menu = new ActorController(
     this,
     createDialogMachine({
+      open: () => {
+        this.#dialog.value?.showModal();
+      },
       close: () => {
         this.#dialog.value?.close();
       },
@@ -61,12 +64,10 @@ export class EscoHamburgerMenu extends EscoElement {
     {
       effects: {
         opened: () => {
-          const dialog = this.#dialog.value;
-          if (dialog?.open === false) {
-            dialog.showModal();
-          }
           // Firefox and Safari look for something to focus in the dialog itself, not in the elements in it
-          dialog?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')?.focus();
+          this.#dialog.value
+            ?.querySelector<HTMLElement>('esco-content-menu, esco-header-buttons')
+            ?.focus();
         },
       },
     },

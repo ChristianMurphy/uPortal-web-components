@@ -657,6 +657,30 @@ describe('esco-hamburger-menu', () => {
     expect(dialog.matches(':modal')).toBe(true);
   });
 
+  it('opens with the click, and closes when that is asked at once', async () => {
+    const element = await fixture<EscoHamburgerMenu>('<esco-hamburger-menu></esco-hamburger-menu>');
+    const dialog = find(element, 'dialog')!;
+    find(element, '.content-menu-toggle')!.click();
+    expect(dialog.matches(':modal')).toBe(true);
+    (find(element, 'esco-content-menu') as EscoContentMenu).callOnClose(new Event('click'));
+    await vi.waitFor(() => {
+      expect(find(element, '.content-menu-toggle')!.ariaExpanded).toBe('false');
+    });
+    expect(dialog.hasAttribute('open')).toBe(false);
+  });
+
+  it('puts the focus on the button that closes it', async () => {
+    const element = await fixture<EscoHamburgerMenu>('<esco-hamburger-menu></esco-hamburger-menu>');
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    find(element, '.content-menu-toggle')!.click();
+    await element.updateComplete;
+    const close = find(element, '.content-menu-close');
+    await vi.waitFor(() => {
+      expect(focus.mock.contexts).toContain(close);
+    });
+    focus.mockRestore();
+  });
+
   it('stays open when it was opened again right after a move', async () => {
     const element = await fixture<EscoHamburgerMenu>('<esco-hamburger-menu></esco-hamburger-menu>');
     const toggle = find(element, '.content-menu-toggle')!;

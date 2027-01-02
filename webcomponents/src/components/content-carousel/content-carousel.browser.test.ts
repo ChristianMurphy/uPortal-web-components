@@ -416,6 +416,34 @@ describe('content-carousel', () => {
     });
   });
 
+  it('waits for the slide to start at when the page adds slides one by one', async () => {
+    const element = await mount(
+      { slidesToShow: 1, initialSlide: 2 },
+      'type="passthrough"',
+      '<p>1</p>',
+    );
+    for (const name of ['2', '3', '4']) {
+      // oxlint-disable-next-line no-await-in-loop -- one slide after the other
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      element.insertAdjacentHTML('beforeend', `<p>${name}</p>`);
+    }
+    await vi.waitFor(() => {
+      const list = find(element, '.slick-list')!.getBoundingClientRect();
+      const [, , third] = element.children;
+      expect(Math.abs(third!.getBoundingClientRect().left - list.left)).toBeLessThan(20);
+    });
+  });
+
+  it('says where it is also when it is there already', async () => {
+    const element = await mount({ slidesToShow: 2 });
+    await vi.waitFor(() => {
+      expect(find(element, '.slick-next')).not.toBeNull();
+    });
+    element.goTo(0);
+    await element.updateComplete;
+    expect(find(element, '[role=status]')?.textContent).toBe('Slide 1 of 5');
+  });
+
   it('tells where the slides are also when that makes the page move it', async () => {
     const element = await mount({ slidesToShow: 2 });
     await vi.waitFor(() => {
