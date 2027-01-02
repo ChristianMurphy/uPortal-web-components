@@ -92,11 +92,17 @@ export class Markup implements ReactiveController {
     host.addController(this);
   }
 
-  // A controller has to have a method of its life cycle
-  hostConnected(): void {}
+  hostConnected(): void {
+    // What changed while the host was out of the page was not shown
+    this.#host.requestUpdate();
+  }
 
   /** For `updated`: the content that the component rendered an element for. */
   show(html: string, options: MarkupOptions, isAgain = false): void {
+    if (!this.#host.isConnected) {
+      // What the host loads next comes only when it is back
+      return;
+    }
     const root = this.#host.renderRoot;
     const element = root.querySelector('.foreign-content');
     const shown = JSON.stringify([html, options]);

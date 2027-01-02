@@ -420,6 +420,23 @@ describe('the styles and custom elements of a portlet', () => {
     );
   });
 
+  it('shows its own portlet after that changed while it was out of the page', async () => {
+    const element = await mount('<b data-old="1" onclick="void 0">Old</b>');
+    server.on('GET', '/b.html', text('<b onclick="void 0">New</b>'));
+    const { parentElement: parent } = element;
+    const shown = vi.spyOn(Element.prototype, 'innerHTML', 'set');
+    element.remove();
+    element.portletHtmlUrl = '/b.html';
+    element.rawMarkup = true;
+    await element.updateComplete;
+    parent!.append(element);
+    await vi.waitFor(() => {
+      expect(content(element)).toBe('<b onclick="void 0">New</b>');
+    });
+    expect(shown.mock.calls.flat().join('')).not.toContain('Old');
+    shown.mockRestore();
+  });
+
   it('does not go back to a portlet that is gone', async () => {
     const styles = answerLater();
     server.on('GET', '/late.css', () => styles.promise).on('GET', '/b.html', text('<b>New</b>'));
@@ -627,6 +644,37 @@ describe('content-widget-renderer', () => {
     element.templateOrigin = 'https://content.example.edu';
     await element.updateComplete;
     expect(content(element)).toBe('work');
+  });
+
+  it('shows what its own values make after they changed while it was out of the page', async () => {
+    const element = await mount('');
+    element.templateOrigin = 'https://content.example.edu';
+    element.template = '<b class="old" data-own="1" onclick="void 0">Old</b>';
+    await element.updateComplete;
+    expect(content(element)).toContain('Old');
+    const { parentElement: parent } = element;
+    const shown: (string | undefined)[] = [];
+    const observer = new MutationObserver((records) => {
+      shown.push(
+        ...records.flatMap(({ addedNodes }) => [...addedNodes].map((n) => n.textContent ?? '')),
+      );
+    });
+    observer.observe(element.shadowRoot!, { childList: true, subtree: true });
+    element.remove();
+    element.templateOrigin = '';
+    element.template = '<b onclick="void 0">New</b>';
+    element.rawMarkup = true;
+    await element.updateComplete;
+    parent!.append(element);
+    await element.updateComplete;
+    expect(content(element)).toBe('<b onclick="void 0">New</b>');
+    shown.push(
+      ...observer
+        .takeRecords()
+        .flatMap(({ addedNodes }) => [...addedNodes].map((n) => n.textContent ?? '')),
+    );
+    observer.disconnect();
+    expect(shown).not.toContain('Old');
   });
 
   it.each([
