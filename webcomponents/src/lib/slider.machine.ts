@@ -17,6 +17,7 @@
  * this decides when.
  */
 import { assign, enqueueActions, fromCallback, raise, setup } from 'xstate';
+import { guardEffects } from '../state/guard-effects';
 import type { Measured, SliderState } from './slider-row';
 
 /** How long after the last scroll event a row stands still, in browsers without `scrollend`. */
@@ -97,7 +98,8 @@ export function currentIndex({ index, last, target }: SliderContext): number {
   return target === undefined ? index : Math.min(target, last);
 }
 
-export function createSliderMachine(effects: SliderEffects) {
+export function createSliderMachine(given: SliderEffects) {
+  const effects = guardEffects(given);
   const machine = setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as { context: SliderContext; events: SliderEvent },

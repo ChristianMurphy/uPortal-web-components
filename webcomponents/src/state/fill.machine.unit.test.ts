@@ -83,6 +83,15 @@ describe('the fill machine', () => {
     expect(actor.getSnapshot().value).toBe('done');
   });
 
+  it('is done also when what follows fails', async () => {
+    const finish = () => Promise.reject(new Error('offline'));
+    const actor = createActor(createFillMachine<string>(finish)).start();
+    actor.send({ type: 'fill', values: ['a'], make: () => 'one' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(actor.getSnapshot()).toMatchObject({ status: 'active', value: 'done' });
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
   it('gives other values a first try of their own after a second try', () => {
     const actor = createActor(createFillMachine<string>()).start();
     actor.send({

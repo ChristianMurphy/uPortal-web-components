@@ -87,8 +87,10 @@ Each of these has led to a mistake:
   or the element renders forever. A guard does that.
 - In a machine with parallel parts, `reenter` on a part starts the other parts over as well, and a part
   that takes an event keeps it from the handler of the whole machine.
-- A machine stops when an effect throws, and doesn't start again. One that lets the page move the element loses what
-  its event has changed, because the machine keeps that only after its effects.
+- A machine stops when an effect throws, and doesn't start again. So each function that makes a
+  machine wraps its effects in `guardEffects`, which logs the error.
+- An effect that lets the page move the element loses what its event has changed, because the machine
+  keeps that only after its effects.
 - A delayed transition (`after`) is lost when the element moves in the page: use a timer in a
   `fromCallback`. An unfinished promise runs again. Something that must happen only once, such as
   saving a favorite, has to start outside the machine.

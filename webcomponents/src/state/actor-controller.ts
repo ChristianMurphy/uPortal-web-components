@@ -26,8 +26,11 @@
  * focus, is a function in `options.effects`. It runs once, after the first render that began after
  * the event. An emitted event always leads to a render, also when the selected value stays the
  * same. Effects of one actor run in the order of their events, and those of several actors in the
- * order in which the host made their controllers. When the host leaves the page, the effects that
- * still wait are dropped.
+ * order in which the host made their controllers. They run before the host's own `updated()`. When
+ * the host leaves the page, the effects that still wait are dropped.
+ *
+ * Errors: an error in an effect is logged, and the next one runs. An error in the machine stops
+ * the actor. It is logged too, and the host shows the last state.
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import {
@@ -41,6 +44,7 @@ import {
   type SnapshotFrom,
   type Subscription,
 } from 'xstate';
+import { logError } from './log-error';
 
 /**
  * The emitted event types of a machine, mapped to the DOM event names to dispatch. (It is `{}`
@@ -176,7 +180,8 @@ export class ActorController<
           this.#update(snapshot);
         },
         // A machine that fails stops in an error snapshot; render that one
-        error: () => {
+        error: (error) => {
+          logError(`The machine of ${this.#name} stopped.`, error);
           this.#update(actor.getSnapshot());
         },
       }),
@@ -246,8 +251,16 @@ export class ActorController<
   hostUpdated(): void {
     // One by one: an effect may take the host out of the page, which drops the rest
     for (let effect = this.#due.shift(); effect !== undefined; effect = this.#due.shift()) {
-      effect();
+      try {
+        effect();
+      } catch (error) {
+        logError(`An effect of ${this.#name} failed.`, error);
+      }
     }
+  }
+
+  get #name(): string {
+    return this.#host instanceof Element ? `<${this.#host.localName}>` : 'a component';
   }
 
   #update(snapshot: SnapshotFrom<TMachine>): void {

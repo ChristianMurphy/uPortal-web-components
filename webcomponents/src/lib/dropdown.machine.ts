@@ -10,6 +10,7 @@
  * listeners come before those that a page adds later and that could stop the event.
  */
 import { fromCallback, setup } from 'xstate';
+import { guardEffects } from '../state/guard-effects';
 
 export type DropdownEvent = { type: 'toggle' } | { type: 'leave' } | { type: 'escape' };
 
@@ -19,7 +20,8 @@ export interface DropdownEffects {
   readonly focusButton: () => void;
 }
 
-export function createDropdownMachine({ listen, focusButton }: DropdownEffects) {
+export function createDropdownMachine(effects: DropdownEffects) {
+  const { listen, focusButton } = guardEffects(effects);
   return setup({
     // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- XState reads the machine's types from it
     types: {} as { events: DropdownEvent },

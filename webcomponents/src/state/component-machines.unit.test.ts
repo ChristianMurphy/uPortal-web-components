@@ -102,6 +102,31 @@ describe('the dropdown machine', () => {
   });
 });
 
+describe('an effect that fails', () => {
+  it('is logged, and the machine goes on', () => {
+    const logged = vi.spyOn(console, 'error').mockReturnValue();
+    const fail = () => {
+      throw new Error('no such node');
+    };
+    const actor = createActor(
+      createDropdownMachine({
+        listen: () => () => {
+          fail();
+        },
+        focusButton: fail,
+      }),
+    ).start();
+    actor.send({ type: 'toggle' });
+    actor.send({ type: 'escape' });
+    actor.send({ type: 'toggle' });
+    expect(actor.getSnapshot()).toMatchObject({ status: 'active', value: 'open' });
+    expect(logged).toHaveBeenCalledTimes(1);
+    actor.stop();
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
+  });
+});
+
 describe('the picture machine', () => {
   it('tries another source again, not the same one', () => {
     const actor = createActor(pictureMachine).start();
