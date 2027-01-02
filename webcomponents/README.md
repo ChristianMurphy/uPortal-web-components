@@ -60,7 +60,7 @@ What a component remembers, waits for or listens to is in an XState machine, and
 it:
 
 - A function makes each machine from its effects, as `createDropdownMachine({ listen, focusButton })`.
-  The machine decides, and a test needs no page. An effect that lasts returns the function that stops
+  The machine decides, and a test runs without a page. An effect that lasts returns the function that stops
   it, and the machine invokes it in the states that need it.
 - The element runs the machine with `ActorController`. It sends the properties that matter to the
   machine as events from `willUpdate`, and what it has rendered from `updated`.
@@ -77,8 +77,10 @@ These stay outside the machines:
 - What all elements of a page share, such as the saves under way and the time for cleaning markup.
 
 In a machine with parallel parts, `reenter` on a part starts the other parts over as well, and a part
-that has a handler for an event hides the one of the whole machine. A timer (`after`) does not go on
-after the element has moved in the page.
+that has a handler for an event hides the one of the whole machine. A delayed transition (`after`) is
+lost when the element moves in the page, and an unfinished promise runs again: use a timer in a
+`fromCallback`, and keep what may happen only once, such as saving a favorite, out of a promise of the
+machine.
 
 Texts are in English and French, and those of all components but the esco elements also in Spanish.
 A component takes the language from `<html lang>`.
